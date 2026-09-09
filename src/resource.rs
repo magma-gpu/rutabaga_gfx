@@ -391,7 +391,18 @@ pub fn transfer_read_2d(
         .as_mut()
         .ok_or(RutabagaError::Invalid2DInfo)?;
 
-    let (width, height, src_slices, src_stride) = if info_2d.host_mem.is_none() {
+    let (width, height, src_slices, src_stride) = if let Some(host_mem) = &mut info_2d.host_mem {
+        // All official virtio_gpu formats are 4 bytes per pixel.
+        let resource_bpp = 4;
+        let src_stride = resource_bpp * info_2d.width;
+
+        (
+            info_2d.width,
+            info_2d.height,
+            vec![host_mem.as_slice()],
+            src_stride,
+        )
+    } else {
         // Blob (guest only) provides stride in the scanout command.
         let Some(scanout_stride) = info_2d.scanout_stride else {
             return Err(RutabagaError::InvalidResourceId);
@@ -418,17 +429,6 @@ pub fn transfer_read_2d(
         }
 
         (transfer.w, transfer.h, src_slices, scanout_stride)
-    } else {
-        // All official virtio_gpu formats are 4 bytes per pixel.
-        let resource_bpp = 4;
-        let src_stride = resource_bpp * info_2d.width;
-
-        (
-            info_2d.width,
-            info_2d.height,
-            vec![info_2d.host_mem.as_mut().unwrap().as_slice()],
-            src_stride,
-        )
     };
 
     transfer_2d(
