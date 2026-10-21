@@ -31,6 +31,8 @@ use log::info;
 use log::log;
 use log::warn;
 use log::Level;
+#[cfg(target_os = "linux")]
+use magma_gpu::util::AsRawDescriptor;
 use magma_gpu::util::Error as MagmaGpuError;
 use magma_gpu::util::FromRawDescriptor;
 use magma_gpu::util::Handle as MagmaGpuHandle;
@@ -120,6 +122,30 @@ struct VirglRendererContext {
     ctx_id: u32,
 }
 
+#[cfg(target_os = "linux")]
+unsafe fn import_dmabuf(
+    resource_id: u32,
+    blob_mem: u32,
+    dmabuf_fd: OwnedDescriptor,
+) -> RutabagaResult<()> {
+    let fd = dmabuf_fd.as_raw_descriptor();
+    let size = libc::lseek64(fd, 0, libc::SEEK_END) as u64;
+    libc::lseek64(fd, 0, libc::SEEK_SET);
+    let args = virgl_renderer_resource_import_blob_args {
+        res_handle: resource_id,
+        blob_mem,
+        fd_type: VIRGL_RENDERER_BLOB_FD_TYPE_DMABUF,
+        fd,
+        size,
+    };
+    let ret = virgl_renderer_resource_import_blob(&args);
+    if ret != 0 {
+        return ret_to_res(ret);
+    }
+    std::mem::forget(dmabuf_fd); // success -> virglrenderer took ownership
+    Ok(())
+}
+
 fn import_resource(resource: &mut RutabagaResource) -> RutabagaResult<()> {
     if (resource.component_mask & (1 << (RutabagaComponentType::VirglRenderer as u8))) != 0 {
         return Ok(());
@@ -131,35 +157,16 @@ fn import_resource(resource: &mut RutabagaResource) -> RutabagaResult<()> {
             let dmabuf_fd = mesa_handle
                 .os_handle
                 .try_clone()
-                .map_err(MagmaGpuError::IoError)?
-                .into_raw_descriptor();
+                .map_err(MagmaGpuError::IoError)?;
 
             // SAFETY:
             // Safe because we are being passed a valid fd
-            unsafe {
-                let dmabuf_size = libc::lseek64(dmabuf_fd, 0, libc::SEEK_END);
-                libc::lseek64(dmabuf_fd, 0, libc::SEEK_SET);
-                let args = virgl_renderer_resource_import_blob_args {
-                    res_handle: resource.resource_id,
-                    blob_mem: resource.blob_mem,
-                    fd_type: VIRGL_RENDERER_BLOB_FD_TYPE_DMABUF,
-                    fd: dmabuf_fd,
-                    size: dmabuf_size as u64,
-                };
-                let ret = virgl_renderer_resource_import_blob(&args);
-                if ret != 0 {
-                    // import_blob can fail if we've previously imported this resource,
-                    // but in any case virglrenderer does not take ownership of the fd
-                    // in error paths
-                    //
-                    // Because of the re-import case we must still fall through to the
-                    // virgl_renderer_ctx_attach_resource() call.
-                    libc::close(dmabuf_fd);
-                    return Ok(());
-                }
+            let _ = unsafe { import_dmabuf(resource.resource_id, resource.blob_mem, dmabuf_fd) };
+            // import_blob can fail if we've previously imported this resource,
+            // so because of the re-import case we must still fall through to the
+            // virgl_renderer_ctx_attach_resource() call.
 
-                resource.component_mask |= 1 << (RutabagaComponentType::VirglRenderer as u8);
-            }
+            resource.component_mask |= 1 << (RutabagaComponentType::VirglRenderer as u8);
         }
     }
 
@@ -956,8 +963,37 @@ impl RutabagaComponent for VirglRenderer {
         resource_id: u32,
         resource_create_blob: ResourceCreateBlob,
         mut iovec_opt: Option<Vec<RutabagaIovec>>,
-        _handle_opt: Option<RutabagaHandle>,
+        #[allow(unused)] handle_opt: Option<RutabagaHandle>,
     ) -> RutabagaResult<RutabagaResource> {
+        #[cfg(target_os = "linux")]
+        if let Some(handle) = handle_opt {
+            let handle: MagmaGpuHandle = handle.try_into()?;
+            let map_access = handle
+                .os_handle
+                .determine_map_access_mode()
+                .map_err(|e| RutabagaError::MagmaGpuError(e.into()))?;
+
+            let dmabuf_fd = handle.os_handle.try_clone().unwrap();
+            // NOTE: resource_create_blob.size ignored by import_dmabuf
+            // NOTE: only HOST3D and GUEST_VRAM are allowed, but it's only a check, not used for anything else
+            unsafe { import_dmabuf(resource_id, VIRGL_RENDERER_BLOB_MEM_GUEST_VRAM, dmabuf_fd) }?;
+            return Ok(RutabagaResource {
+                resource_id,
+                handle: Some(Arc::new(handle.into())),
+                blob: true,
+                blob_mem: resource_create_blob.blob_mem,
+                blob_flags: resource_create_blob.blob_flags,
+                map_info: Some(map_access),
+                info_2d: None,
+                info_3d: None,
+                vulkan_info: None,
+                backing_iovecs: None,
+                component_mask: 1 << (RutabagaComponentType::VirglRenderer as u8),
+                size: resource_create_blob.size,
+                mapping: None,
+            });
+        }
+
         let mut iovec_ptr = null_mut();
         let mut num_iovecs = 0;
         if let Some(ref mut iovecs) = iovec_opt {
