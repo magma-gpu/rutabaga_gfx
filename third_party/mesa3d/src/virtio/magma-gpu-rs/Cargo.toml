@@ -1,6 +1,6 @@
 [package]
 name = "magma-gpu"
-version = "0.1.90"
+version = "0.1.91"
 authors = ["Magma GPU project"]
 edition = "2021"
 description = "An experimental crate to enable microkernel-gpu"
@@ -8,7 +8,7 @@ license = "MIT"
 
 [lib]
 name = "magma_gpu"
-path = "lib.rs"
+path = "lib/lib.rs"
 
 [dependencies]
 cfg-if = "1.0.0"
