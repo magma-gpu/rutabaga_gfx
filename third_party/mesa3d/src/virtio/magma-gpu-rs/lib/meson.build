@@ -62,6 +62,12 @@ libmagma_gpu_rs = static_library(
   'lib.rs',
   gnu_symbol_visibility : 'hidden',
   rust_abi : 'rust',
-  rust_args : rust_global_args,
+  override_options : ['rust_std=2021', 'build.rust_std=2021'],
+  rust_args : is_variable('rust_global_args') ? rust_global_args : [],
   dependencies: dep_magma_gpu_rs,
+)
+
+dep_magma_gpu = declare_dependency(
+  link_with : [libmagma_gpu_rs],
+  dependencies : dep_magma_gpu_rs,
 )
