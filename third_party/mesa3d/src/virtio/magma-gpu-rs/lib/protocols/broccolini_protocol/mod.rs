@@ -341,6 +341,9 @@ impl Protocol for BroccoliniProtocol {
             BROCCOLINI_RESP_CAPSET => {
                 let len: usize = hdr.payload.try_into()?;
                 reader.consume(size_of::<broccolini_ctrl_hdr>());
+                if reader.available_bytes() < len {
+                    return Err(Error::Unsupported);
+                }
                 let mut capset: Vec<u8> = vec![0; len];
                 reader.read_exact(&mut capset)?;
                 BroccoliniProtocol::RespCapset(capset)
