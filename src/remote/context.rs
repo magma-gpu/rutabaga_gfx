@@ -11,12 +11,14 @@ use magma_gpu::protocols::broccolini_protocol::*;
 use magma_gpu::protocols::ipc::Message;
 use magma_gpu::protocols::ipc::Stream;
 use magma_gpu::util::create_event_pair;
+use magma_gpu::util::shm::validate_untrusted_handle;
 use magma_gpu::util::AsBorrowedDescriptor;
 use magma_gpu::util::Error as MagmaGpuError;
 use magma_gpu::util::Handle as MagmaGpuHandle;
 use magma_gpu::util::ReadPipe;
 use magma_gpu::util::WaitContext;
 use magma_gpu::util::MAGMA_GPU_HANDLE_TYPE_MEM_SHM;
+use magma_gpu::util::MAGMA_MAP_ACCESS_RW;
 
 use crate::handle::RutabagaHandle;
 use crate::resource::RutabagaResource;
@@ -130,11 +132,20 @@ impl RutabagaContext for RemoteContext {
 
         let protocols = self.stream.read()?;
         for protocol in protocols {
-            if let BroccoliniProtocol::RespResourceCreate(resp, handle) = protocol {
-                let is_shm = matches!(
-                    &handle,
-                    BroccoliniHandle::Magma(h) if h.handle_type == MAGMA_GPU_HANDLE_TYPE_MEM_SHM
-                );
+            if let BroccoliniProtocol::RespResourceCreate(resp, mut handle) = protocol {
+                let is_shm = match &mut handle {
+                    BroccoliniHandle::Magma(h)
+                        if h.handle_type == MAGMA_GPU_HANDLE_TYPE_MEM_SHM =>
+                    {
+                        validate_untrusted_handle(
+                            h,
+                            resource_create_blob.size,
+                            MAGMA_MAP_ACCESS_RW,
+                        )?;
+                        true
+                    }
+                    _ => false,
+                };
                 let rutabaga_vk_info = RutabagaVulkanInfo {
                     memory_idx: resp.vulkan_info.memory_idx,
                     device_id: RutabagaDeviceId {

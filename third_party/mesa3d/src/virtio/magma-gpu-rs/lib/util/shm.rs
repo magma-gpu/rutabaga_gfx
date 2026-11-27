@@ -4,14 +4,18 @@
 use std::ffi::CString;
 
 use crate::util::sys::platform::page_size;
+use crate::util::sys::platform::shm::validate_untrusted_handle as platform_validate_untrusted_handle;
 use crate::util::sys::platform::SharedMemory as PlatformSharedMemory;
 use crate::util::AsRawDescriptor;
 use crate::util::Error;
 use crate::util::FromRawDescriptor;
+use crate::util::Handle;
 use crate::util::IntoRawDescriptor;
 use crate::util::OwnedDescriptor;
 use crate::util::RawDescriptor;
 use crate::util::Result;
+use crate::util::MAGMA_GPU_HANDLE_TYPE_MEM_SHM;
+use crate::util::MAGMA_MAP_ACCESS_RW;
 
 pub struct SharedMemory(pub(crate) PlatformSharedMemory);
 impl SharedMemory {
@@ -53,4 +57,22 @@ impl From<SharedMemory> for OwnedDescriptor {
 pub fn round_up_to_page_size(v: u64) -> Result<u64> {
     v.checked_next_multiple_of(page_size()? as _)
         .ok_or(Error::WithContext("rounding up caused overflow"))
+}
+
+/// Seals and validates an untrusted shared-memory handle received over IPC.
+///
+/// Ensures `handle` is a `MAGMA_GPU_HANDLE_TYPE_MEM_SHM` descriptor that cannot be shrunk below
+/// `min_size` bytes and satisfies `required_access` mapping permissions.
+pub fn validate_untrusted_handle(
+    handle: &mut Handle,
+    min_size: u64,
+    required_access: u32,
+) -> Result<()> {
+    if handle.handle_type != MAGMA_GPU_HANDLE_TYPE_MEM_SHM {
+        return Err(Error::InvalidMagmaHandle);
+    }
+    if (required_access & !MAGMA_MAP_ACCESS_RW) != 0 {
+        return Err(Error::WithContext("invalid required access flags"));
+    }
+    platform_validate_untrusted_handle(handle, min_size, required_access)
 }

@@ -6,10 +6,10 @@ mod bytestream;
 mod descriptor;
 mod error;
 mod memory_mapping;
-mod shm;
 mod sys;
 
 pub mod defines;
+pub mod shm;
 
 pub use atomic_memory_sentinel::AtomicMemorySentinel;
 pub use bytestream::Reader;
@@ -23,6 +23,7 @@ pub use error::Error;
 pub use error::Result;
 pub use memory_mapping::MemoryMapping;
 pub use shm::round_up_to_page_size;
+pub use shm::validate_untrusted_handle;
 pub use shm::SharedMemory;
 pub use sys::platform::descriptor::OwnedDescriptor;
 pub use sys::platform::descriptor::RawDescriptor;

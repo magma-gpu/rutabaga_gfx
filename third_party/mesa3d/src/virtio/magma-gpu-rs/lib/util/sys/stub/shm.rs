@@ -6,6 +6,7 @@ use std::ffi::CStr;
 use crate::util::descriptor::AsRawDescriptor;
 use crate::util::descriptor::IntoRawDescriptor;
 use crate::util::Error;
+use crate::util::Handle;
 use crate::util::RawDescriptor;
 use crate::util::Result;
 
@@ -42,4 +43,12 @@ impl IntoRawDescriptor for SharedMemory {
 
 pub fn page_size() -> Result<u64> {
     Err(Error::Unsupported)
+}
+
+pub fn validate_untrusted_handle(
+    _handle: &mut Handle,
+    _min_size: u64,
+    _required_access: u32,
+) -> Result<()> {
+    Ok(())
 }

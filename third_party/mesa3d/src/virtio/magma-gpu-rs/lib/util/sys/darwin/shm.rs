@@ -12,6 +12,7 @@ use rustix::shm;
 
 use crate::util::descriptor::AsRawDescriptor;
 use crate::util::descriptor::IntoRawDescriptor;
+use crate::util::Handle;
 use crate::util::RawDescriptor;
 use crate::util::Result as MagmaGpuResult;
 
@@ -55,4 +56,12 @@ impl IntoRawDescriptor for SharedMemory {
 
 pub fn page_size() -> MagmaGpuResult<u64> {
     Ok(rustix::param::page_size() as _)
+}
+
+pub fn validate_untrusted_handle(
+    _handle: &mut Handle,
+    _min_size: u64,
+    _required_access: u32,
+) -> MagmaGpuResult<()> {
+    Ok(())
 }
