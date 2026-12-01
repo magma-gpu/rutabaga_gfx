@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT
 
 use std::ffi::CString;
-use std::fmt;
 use std::ptr::null_mut;
 use std::sync::Once;
 
@@ -16,22 +15,10 @@ use crate::utils::BroccoliniResult;
 
 static INSTALL_SIGCHLD_ONCE: Once = Once::new();
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ProcessId(pub u32);
-
-impl fmt::Display for ProcessId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.0)
-    }
-}
-
-#[allow(dead_code)]
 pub struct WorkerProcess {
-    pid: ProcessId,
     client_desc: OwnedDescriptor,
 }
 
-#[allow(dead_code)]
 impl WorkerProcess {
     pub fn new<F>(f: F) -> BroccoliniResult<Self>
     where
@@ -80,7 +67,7 @@ impl WorkerProcess {
             let code = match f(Stream::new(child_tube)) {
                 Ok(()) => 0,
                 Err(e) => {
-                    eprintln!("broccolini: worker pid={} failed: {e}", Self::current_id());
+                    eprintln!("broccolini: worker pid={} failed: {e}", std::process::id());
                     1
                 }
             };
@@ -91,22 +78,13 @@ impl WorkerProcess {
         } else {
             drop(child_tube);
             Ok(WorkerProcess {
-                pid: ProcessId(pid as u32),
                 client_desc: parent_fd,
             })
         }
     }
 
-    pub fn pid(&self) -> ProcessId {
-        self.pid
-    }
-
     pub fn into_client_descriptor(self) -> OwnedDescriptor {
         self.client_desc
-    }
-
-    pub fn current_id() -> ProcessId {
-        ProcessId(std::process::id())
     }
 
     pub fn set_current_name(name: &str) {
@@ -114,7 +92,7 @@ impl WorkerProcess {
         let bytes = proc_title.as_bytes();
         if let Ok(c_title) = CString::new(&bytes[..bytes.len().min(15)]) {
             // SAFETY: `c_title` is a valid, null-terminated C string that remains alive
-            // for the duration of the `prctl` syscall,
+            // for the duration of the `prctl` syscall.
             unsafe {
                 libc::prctl(libc::PR_SET_NAME, c_title.as_ptr(), 0, 0, 0);
             }

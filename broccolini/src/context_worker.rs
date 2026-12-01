@@ -128,7 +128,7 @@ pub fn run_context_worker_loop(
         (!debug_name.is_empty()).then_some(debug_name.as_str()),
     )?;
 
-    let pid = WorkerProcess::current_id();
+    let pid = std::process::id();
     eprintln!("broccolini: worker pid={pid} initialized for ctx_id={ctx_id} ('{debug_name}')");
 
     loop {
