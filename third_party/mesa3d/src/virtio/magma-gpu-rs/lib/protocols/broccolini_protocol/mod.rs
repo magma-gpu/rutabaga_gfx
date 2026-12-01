@@ -88,8 +88,12 @@ pub struct broccolini_ctx_create {
 
 impl Default for broccolini_ctx_create {
     fn default() -> Self {
-        // SAFETY: All zero pattern is safe for this particular struct.
-        unsafe { ::std::mem::zeroed() }
+        Self {
+            hdr: broccolini_ctrl_hdr::default(),
+            nlen: 0,
+            context_init: 0,
+            debug_name: [0; 64],
+        }
     }
 }
 
