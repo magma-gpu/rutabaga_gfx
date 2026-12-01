@@ -23,7 +23,7 @@ use crate::zygote::probe_capsets_in_child;
 use crate::zygote::run_render_server_zygote_loop;
 
 #[derive(Parser, Debug)]
-#[command(version = "0.1.85", about = None, long_about = None)]
+#[command(version = "0.1.90", about = None, long_about = None)]
 struct Args {
     /// The inherited socket file descriptor for the "main"/"parent" render server.
     #[arg(long)]
@@ -40,10 +40,6 @@ struct Args {
 
 fn main() -> BroccoliniResult<()> {
     let args = Args::parse();
-
-    if args.context_types.is_empty() {
-        return Err(BroccoliniError::InvalidContextTypes(args.context_types));
-    }
 
     let capset_mask = calculate_capset_mask(args.context_types.split(':'));
     if capset_mask == 0 {
