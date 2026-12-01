@@ -406,7 +406,7 @@ impl Protocol for BroccoliniProtocol {
                 let num_in_fences: usize = cmd.num_in_fences.try_into()?;
                 let cmd_size: usize = cmd.cmd_size.try_into()?;
                 let num_shareable_fences: usize = cmd.hdr.payload.try_into()?;
-                if num_shareable_fences > 4 {
+                if num_shareable_fences > cmd.in_fence_handle_types.len() {
                     return Err(Error::Unsupported);
                 }
                 let needed_bytes = num_in_fences
