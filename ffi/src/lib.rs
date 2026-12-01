@@ -112,9 +112,6 @@ type rutabaga_create_3d = ResourceCreate3D;
 type rutabaga_transfer = Transfer3D;
 
 #[allow(non_camel_case_types)]
-type rutabaga_fence = RutabagaFence;
-
-#[allow(non_camel_case_types)]
 type rutabaga_debug = RutabagaDebug;
 
 #[repr(C)]
@@ -158,6 +155,14 @@ pub struct rutabaga_command {
     pub fence_ids: *mut u64,
 }
 
+#[repr(C)]
+pub struct rutabaga_fence {
+    pub flags: u32,
+    pub fence_id: u64,
+    pub ctx_id: u32,
+    pub ring_idx: u32,
+}
+
 #[allow(non_camel_case_types)]
 type rutabaga_import_data = RutabagaImportData;
 
@@ -182,7 +187,17 @@ fn create_ffi_fence_handler(
     user_data: u64,
     fence_cb: rutabaga_fence_callback,
 ) -> RutabagaFenceHandler {
-    RutabagaFenceHandler::new(move |completed_fence| fence_cb(user_data, &completed_fence))
+    RutabagaFenceHandler::new(move |completed_fence| {
+        fence_cb(
+            user_data,
+            &rutabaga_fence {
+                flags: completed_fence.flags,
+                fence_id: completed_fence.fence_id,
+                ctx_id: completed_fence.ctx_id,
+                ring_idx: completed_fence.ring_idx as u32,
+            },
+        )
+    })
 }
 
 fn create_ffi_debug_handler(
@@ -700,7 +715,16 @@ pub unsafe extern "C" fn rutabaga_submit_command(
 #[no_mangle]
 pub extern "C" fn rutabaga_create_fence(ptr: &mut rutabaga, fence: &rutabaga_fence) -> i32 {
     catch_unwind(AssertUnwindSafe(|| {
-        let result = ptr.create_fence(*fence);
+        let Ok(ring_idx) = fence.ring_idx.try_into() else {
+            return -EINVAL;
+        };
+
+        let result = ptr.create_fence(RutabagaFence {
+            flags: fence.flags,
+            fence_id: fence.fence_id,
+            ctx_id: fence.ctx_id,
+            ring_idx,
+        });
         return_result(result)
     }))
     .unwrap_or(-ESRCH)
