@@ -17,6 +17,7 @@ use magma_gpu::util::AsBorrowedDescriptor;
 use magma_gpu::util::Error as MagmaGpuError;
 use magma_gpu::util::EventSignaler;
 use magma_gpu::util::EventWaiter;
+use magma_gpu::util::Handle as MagmaGpuHandle;
 use magma_gpu::util::Reader;
 use magma_gpu::util::WaitContext;
 use magma_gpu::util::WaitTimeout;
@@ -91,7 +92,7 @@ impl RutabagaContext for DefaultRemoteContext {
         &mut self,
         _commands: &mut [u8],
         _fence_ids: &[u64],
-        _shareable_fences: Vec<magma_gpu::util::Handle>,
+        _shareable_fences: Vec<MagmaGpuHandle>,
     ) -> RutabagaResult<()> {
         Err(MagmaGpuError::Unsupported.into())
     }
@@ -103,7 +104,7 @@ impl RutabagaContext for DefaultRemoteContext {
     fn context_create_fence(
         &mut self,
         fence: RutabagaFence,
-    ) -> RutabagaResult<Option<magma_gpu::util::Handle>> {
+    ) -> RutabagaResult<Option<MagmaGpuHandle>> {
         if fence.flags & RUTABAGA_FLAG_FENCE_HOST_SHAREABLE != 0 {
             return Err(MagmaGpuError::Unsupported.into());
         }
