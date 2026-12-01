@@ -61,6 +61,12 @@ pub struct RemoteContext {
     resident_resources: Set<u32>,
 }
 
+fn signaled_fallback_fence() -> RutabagaResult<MagmaGpuHandle> {
+    let (signaler, waiter) = create_event_pair()?;
+    let _ = signaler.signal();
+    Ok(waiter.into())
+}
+
 impl RemoteContext {
     #[allow(clippy::new_ret_no_self)]
     pub fn new(
@@ -396,11 +402,7 @@ impl RutabagaContext for RemoteContext {
                 drop(state);
                 self.fence_handler.call(fence);
                 if is_shareable {
-                    let (_signaler, waiter) = create_event_pair()?;
-                    if let Ok(fallback) = waiter.signaler() {
-                        let _ = fallback.signal();
-                    }
-                    return Ok(Some(waiter.into()));
+                    return Ok(Some(signaled_fallback_fence()?));
                 }
                 return Ok(None);
             }
@@ -429,11 +431,7 @@ impl RutabagaContext for RemoteContext {
                 self.fence_handler.call(f);
             }
             if is_shareable {
-                let (_signaler, waiter) = create_event_pair()?;
-                if let Ok(fallback) = waiter.signaler() {
-                    let _ = fallback.signal();
-                }
-                return Ok(Some(waiter.into()));
+                return Ok(Some(signaled_fallback_fence()?));
             }
             return Ok(None);
         }
