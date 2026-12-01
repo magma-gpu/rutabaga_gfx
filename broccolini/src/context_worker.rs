@@ -27,6 +27,7 @@ use rutabaga_gfx::RUTABAGA_CAPSET_GFXSTREAM_VULKAN;
 use rutabaga_gfx::RUTABAGA_CAPSET_VENUS;
 use rutabaga_gfx::RUTABAGA_CAPSET_VIRGL;
 use rutabaga_gfx::RUTABAGA_CAPSET_VIRGL2;
+use rutabaga_gfx::RUTABAGA_CONTEXT_INIT_CAPSET_ID_MASK;
 use rutabaga_gfx::RUTABAGA_FLAG_FENCE_HOST_SHAREABLE;
 
 use crate::sys::WorkerProcess;
@@ -66,7 +67,7 @@ fn get_context_name(ctx_create: &broccolini_ctx_create) -> String {
 }
 
 fn resolve_worker_capset_mask(capset_mask: u64, context_init: u32) -> BroccoliniResult<u64> {
-    let ctx_capset_id = context_init & 0x00ff;
+    let ctx_capset_id = context_init & RUTABAGA_CONTEXT_INIT_CAPSET_ID_MASK;
     if ctx_capset_id == 0 {
         return Ok(capset_mask);
     }
