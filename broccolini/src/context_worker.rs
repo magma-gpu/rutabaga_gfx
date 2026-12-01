@@ -181,14 +181,7 @@ pub fn run_context_worker_loop(
                         flags |= BROCCOLINI_RESOURCE_FLAG_3D_INFO;
                         info
                     } else {
-                        Resource3DInfo {
-                            width: 0,
-                            height: 0,
-                            drm_fourcc: 0,
-                            strides: [0; 4],
-                            offsets: [0; 4],
-                            modifier: 0,
-                        }
+                        Resource3DInfo::default()
                     };
                     let exported = rutabaga.export_blob(res_id)?;
                     let resp = broccolini_resp_resource_create {
