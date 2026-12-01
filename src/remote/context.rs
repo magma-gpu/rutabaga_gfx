@@ -218,10 +218,10 @@ impl RutabagaContext for RemoteContext {
         if !fence_ids.is_empty() && shareable_fences.len() != fence_ids.len() {
             return Err(MagmaGpuError::Unsupported.into());
         }
-        if shareable_fences.len() > 4 {
+        let mut in_fence_handle_types = [0u32; 4];
+        if shareable_fences.len() > in_fence_handle_types.len() {
             return Err(MagmaGpuError::Unsupported.into());
         }
-        let mut in_fence_handle_types = [0u32; 4];
         for (i, handle) in shareable_fences.iter().enumerate() {
             in_fence_handle_types[i] = handle.handle_type;
         }

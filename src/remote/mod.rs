@@ -127,7 +127,7 @@ impl ZygoteChannel {
         let mut nlen = 0u32;
         if let Some(name) = context_name {
             let bytes = name.as_bytes();
-            let copy_len = std::cmp::min(bytes.len(), 63);
+            let copy_len = bytes.len().min(debug_name.len() - 1);
             debug_name[..copy_len].copy_from_slice(&bytes[..copy_len]);
             nlen = copy_len as u32;
         }
