@@ -43,14 +43,14 @@ use crate::rutabaga_utils::RUTABAGA_MAP_CACHE_CACHED;
 
 const _: () = assert!(BROCCOLINI_HANDLE_TYPE_PLATFORM_AHB == RUTABAGA_HANDLE_TYPE_PLATFORM_AHB);
 
-pub(crate) struct FenceState {
-    pub(crate) read_pipe: ReadPipe,
-    pub(crate) fence_handler: RutabagaFenceHandler,
-    pub(crate) pending: Map<u64, RutabagaFence>,
-    pub(crate) worker_exited: bool,
+pub struct FenceState {
+    pub read_pipe: ReadPipe,
+    pub fence_handler: RutabagaFenceHandler,
+    pub pending: Map<u64, RutabagaFence>,
+    pub worker_exited: bool,
 }
 
-pub(crate) struct RemoteContext {
+pub struct RemoteContext {
     ctx_id: u32,
     stream: Stream<BroccoliniProtocol>,
     fence_handler: RutabagaFenceHandler,
@@ -63,7 +63,7 @@ pub(crate) struct RemoteContext {
 
 impl RemoteContext {
     #[allow(clippy::new_ret_no_self)]
-    pub(crate) fn new(
+    pub fn new(
         ctx_id: u32,
         stream: Stream<BroccoliniProtocol>,
         component_type: RutabagaComponentType,

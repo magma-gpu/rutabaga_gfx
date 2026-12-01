@@ -116,7 +116,7 @@ impl ZygoteChannel {
         Self::query_capset(&mut stream, capset_id, version)
     }
 
-    pub(crate) fn spawn_context(
+    pub fn spawn_context(
         &self,
         ctx_id: u32,
         context_init: u32,
