@@ -39,7 +39,7 @@ pub fn probe_capsets_in_child(
                 } else {
                     Vec::new()
                 };
-                let _ = stream.write(Message::Cmd(broccolini_resp_capset_info {
+                stream.write(Message::Cmd(broccolini_resp_capset_info {
                     hdr: broccolini_ctrl_hdr {
                         type_: BROCCOLINI_RESP_CAPSET_INFO,
                         payload: 0,
@@ -48,14 +48,14 @@ pub fn probe_capsets_in_child(
                     version,
                     size: data.len() as u32,
                     padding: 0,
-                }));
-                let _ = stream.write(Message::CmdWithData(
+                }))?;
+                stream.write(Message::CmdWithData(
                     broccolini_ctrl_hdr {
                         type_: BROCCOLINI_RESP_CAPSET,
                         payload: data.len() as u32,
                     },
                     &data,
-                ));
+                ))?;
             }
         }
         std::mem::forget(rutabaga);
