@@ -16,6 +16,4 @@ cfg_if::cfg_if! {
     }
 }
 
-#[allow(unused_imports)]
-pub use platform::ProcessId;
 pub use platform::WorkerProcess;
