@@ -1,6 +1,7 @@
 # Dependencies and build rules, essentially
 *.toml @magma-gpu/crates_io_uploaders
+/.github/CODEOWNERS @magma-gpu/crates_io_uploaders
 
 # Releases to downstream
-/heremtic/android @magma-gpu/crates_io_uploaders
+/hermetic/android @magma-gpu/crates_io_uploaders
 /ffi/ @magma-gpu/crates_io_uploaders
