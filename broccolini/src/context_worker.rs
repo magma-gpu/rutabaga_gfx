@@ -34,7 +34,7 @@ use crate::utils::send_ok_nodata;
 use crate::utils::BroccoliniError;
 use crate::utils::BroccoliniResult;
 
-pub(crate) fn build_rutabaga(
+pub fn build_rutabaga(
     capset_mask: u64,
     renderer_features: &str,
     fence_handler: RutabagaFenceHandler,
