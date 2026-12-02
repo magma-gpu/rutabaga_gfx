@@ -7,8 +7,6 @@ android-base = [
 "libc++" = [
     { target_name = "libc++" }
 ]
-
-[static_libraries]
 gfxstream_backend = [
     { target_name = "libgfxstream_backend", pkgconfig = {'libdir' = ''}}
 ]
