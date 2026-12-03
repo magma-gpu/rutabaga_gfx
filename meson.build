@@ -62,7 +62,11 @@ if with_virgl_renderer
   dep_rutabaga_gfx += dep_virgl
 endif
 
-subdir('third_party')
+subdir('magma-gpu/lib')
+if host_machine.system() == 'linux' or host_machine.system() == 'android' or host_machine.system() == 'windows'
+  subdir('magma-gpu/magma/headers')
+  subdir('magma-gpu/magma')
+endif
 subdir('src')
 
 if with_ffi
