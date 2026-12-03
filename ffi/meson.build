@@ -23,7 +23,7 @@ rutabaga_gfx_ffi_h = files('src/include/rutabaga_gfx_ffi.h')
 install_headers(rutabaga_gfx_ffi_h,
                 subdir: 'rutabaga_gfx')
 
-if with_tests
+if with_tests and host_machine.system() != 'fuchsia'
   inc_ffi = include_directories('src/include')
   subdir('src/tests')
 endif

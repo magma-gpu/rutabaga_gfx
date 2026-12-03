@@ -282,3 +282,129 @@ jobs:
 
       - name: Compile
         run: ninja -C build-mingw
+
+  cross-compile-fuchsia:
+    name: Cross-compile for Fuchsia (x86_64 and aarch64)
+    runs-on: ubuntu-latest
+    env:
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@v6
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.x'
+      - name: Install Meson and Ninja
+        run: python -m pip install --upgrade pip meson ninja pyyaml
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          targets: x86_64-unknown-fuchsia, aarch64-unknown-fuchsia
+      - name: Download Fuchsia SDK and Clang
+        run: |
+          meson subprojects download fuchsia-sdk
+          rm -f subprojects/packagecache/fuchsia-sdk-*.zip
+
+          CIPD_BASE="https://chrome-infra-packages.appspot.com/dl/fuchsia"
+          curl -fsSL "${CIPD_BASE}/third_party/clang/linux-amd64/+/latest" \
+            -o /tmp/fuchsia-clang.zip
+          mkdir -p /tmp/fuchsia-clang
+          unzip -q /tmp/fuchsia-clang.zip -d /tmp/fuchsia-clang
+          rm /tmp/fuchsia-clang.zip
+      - name: Build Fuchsia (x86_64)
+        run: |
+          cat <<EOF > cross_file_x86_64_fuchsia.txt
+          [constants]
+          clang_bin = '/tmp/fuchsia-clang/bin'
+          sdk_arch = '${PWD}/subprojects/fuchsia-sdk/arch/x64'
+          sysroot = sdk_arch / 'sysroot'
+          target = 'x86_64-unknown-fuchsia'
+
+          [binaries]
+          c = [clang_bin / 'clang', '--target=' + target, '--sysroot=' + sysroot]
+          cpp = [clang_bin / 'clang++', '--target=' + target, '--sysroot=' + sysroot]
+          ar = clang_bin / 'llvm-ar'
+          strip = clang_bin / 'llvm-strip'
+          nm = clang_bin / 'llvm-nm'
+          objcopy = clang_bin / 'llvm-objcopy'
+          c_ld = clang_bin / 'ld.lld'
+          cpp_ld = clang_bin / 'ld.lld'
+          rust = [
+            'rustc',
+            '--target=' + target,
+            '-Lnative=' + sdk_arch / 'lib',
+            '-Lnative=' + sdk_arch / 'sysroot/lib',
+            ]
+
+          [built-in options]
+          c_link_args = ['-L' + sdk_arch / 'lib']
+          cpp_link_args = [
+            '-L' + sdk_arch / 'lib',
+            '-stdlib=libc++',
+            '-unwindlib=libunwind',
+            '-static-libstdc++',
+            '-static-libgcc',
+            '-Wl,-Bstatic',
+            '-lunwind',
+            '-Wl,-Bdynamic',
+            ]
+
+          [host_machine]
+          system = 'fuchsia'
+          cpu_family = 'x86_64'
+          cpu = 'x86_64'
+          endian = 'little'
+          EOF
+          meson setup build-fuchsia-x64 \
+            -Dfeatures="magma" -Dffi=true -Dbuild-tests=true \
+            --cross-file cross_file_x86_64_fuchsia.txt
+          ninja -C build-fuchsia-x64
+      - name: Build Fuchsia (aarch64)
+        run: |
+          cat <<EOF > cross_file_aarch64_fuchsia.txt
+          [constants]
+          clang_bin = '/tmp/fuchsia-clang/bin'
+          sdk_arch = '${PWD}/subprojects/fuchsia-sdk/arch/arm64'
+          sysroot = sdk_arch / 'sysroot'
+          target = 'aarch64-unknown-fuchsia'
+
+          [binaries]
+          c = [clang_bin / 'clang', '--target=' + target, '--sysroot=' + sysroot]
+          cpp = [clang_bin / 'clang++', '--target=' + target, '--sysroot=' + sysroot]
+          ar = clang_bin / 'llvm-ar'
+          strip = clang_bin / 'llvm-strip'
+          nm = clang_bin / 'llvm-nm'
+          objcopy = clang_bin / 'llvm-objcopy'
+          c_ld = clang_bin / 'ld.lld'
+          cpp_ld = clang_bin / 'ld.lld'
+          rust = [
+            'rustc',
+            '--target=' + target,
+            '-Lnative=' + sdk_arch / 'lib',
+            '-Lnative=' + sdk_arch / 'sysroot/lib',
+            ]
+
+          [built-in options]
+          c_link_args = ['-L' + sdk_arch / 'lib']
+          cpp_link_args = [
+            '-L' + sdk_arch / 'lib',
+            '-stdlib=libc++',
+            '-unwindlib=libunwind',
+            '-static-libstdc++',
+            '-static-libgcc',
+            '-Wl,-Bstatic',
+            '-lunwind',
+            '-Wl,-Bdynamic',
+            ]
+
+          [host_machine]
+          system = 'fuchsia'
+          cpu_family = 'aarch64'
+          cpu = 'aarch64'
+          endian = 'little'
+          EOF
+          meson setup build-fuchsia-arm64 \
+            -Dfeatures="magma" -Dffi=true -Dbuild-tests=true \
+            --cross-file cross_file_aarch64_fuchsia.txt
+          ninja -C build-fuchsia-arm64

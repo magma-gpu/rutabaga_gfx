@@ -319,3 +319,16 @@ members = [
     { name = "vendor_id", type = "MagmaVendorId" },
 ]
 
+# Fuchsia-specific enumeration input chained in MagmaEnumeratePhysicalDevicesInfo::p_next.
+# `directory_channel` is a borrowed zx_handle_t to a fuchsia.io.Directory (e.g. device-fs)
+# containing Magma devices; the caller retains ownership of the handle.
+[[extensible_structs]]
+name = 'MagmaFuchsiaEnumerateInfo'
+extends = 'MagmaEnumeratePhysicalDevicesInfo'
+rust_member_name = 'fuchsia_enumerate_info'
+aspects = [ "common" ]
+stype = { name = "FuchsiaEnumerateInfo", value = 0x00000014 }
+members = [
+    { name = "directory_channel", type = "u32" },
+]
+

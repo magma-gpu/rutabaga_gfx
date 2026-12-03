@@ -8,6 +8,12 @@ use std::num::TryFromIntError;
 use std::str::Utf8Error;
 
 use remain::sorted;
+#[cfg(any(
+    target_os = "android",
+    target_os = "linux",
+    target_vendor = "apple",
+    windows
+))]
 use rustix::io::Errno as RustixError;
 use thiserror::Error;
 
@@ -28,6 +34,12 @@ pub enum Error {
     #[error("int parsing failed: {0}")]
     ParseIntError(ParseIntError),
     /// Rustix crate error.
+    #[cfg(any(
+        target_os = "android",
+        target_os = "linux",
+        target_vendor = "apple",
+        windows
+    ))]
     #[error("The errno is {0}")]
     RustixError(RustixError),
     /// An attempted integer conversion failed.
@@ -44,7 +56,12 @@ pub enum Error {
     WithContext(&'static str),
 }
 
-#[cfg(any(target_os = "android", target_os = "linux", target_vendor = "apple"))]
+#[cfg(any(
+    target_os = "android",
+    target_os = "linux",
+    target_vendor = "apple",
+    windows
+))]
 impl From<RustixError> for Error {
     fn from(e: RustixError) -> Error {
         Error::RustixError(e)

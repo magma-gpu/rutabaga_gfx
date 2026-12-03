@@ -59,11 +59,18 @@ endif
 
 magma_gpu_args = is_variable('rust_global_args') ? rust_global_args : []
 magma_gpu_link_with = []
+dep_magma_gpu_native = null_dep
 
 if is_variable('with_magma') and with_magma
   magma_gpu_args += ['--cfg', 'feature="magma"', '--cfg', 'avoid_cargo']
   magma_gpu_link_with += magma_generated_libs
   dep_magma_gpu_rs += dep_magma_extra
+  if magma_native_libs.length() > 0 or dep_magma_native.length() > 0
+    dep_magma_gpu_native = declare_dependency(
+      link_with : magma_native_libs,
+      dependencies : dep_magma_native,
+    )
+  endif
 endif
 
 libmagma_gpu_rs = static_library(

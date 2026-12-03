@@ -38,6 +38,7 @@ use magma_gpu::magma::MagmaCreateSemaphoreInfo;
 use magma_gpu::magma::MagmaDeviceCreateInfo;
 use magma_gpu::magma::MagmaDeviceType;
 use magma_gpu::magma::MagmaEnumeratePhysicalDevicesInfo;
+use magma_gpu::magma::MagmaFuchsiaEnumerateInfo;
 use magma_gpu::magma::MagmaGpuMapFlags;
 use magma_gpu::magma::MagmaHandle;
 use magma_gpu::magma::MagmaHandleType;
@@ -480,6 +481,9 @@ pub type magma_vendor_query = MagmaVendorQuery;
 
 #[allow(non_camel_case_types)]
 pub type magma_enumerate_physical_devices_info = MagmaEnumeratePhysicalDevicesInfo;
+
+#[allow(non_camel_case_types)]
+pub type magma_fuchsia_enumerate_info = MagmaFuchsiaEnumerateInfo;
 
 #[no_mangle]
 pub unsafe extern "C" fn magma_physical_device_create_device(

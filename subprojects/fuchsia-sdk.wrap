@@ -1,0 +1,12 @@
+[wrap-file]
+directory = fuchsia-sdk
+lead_directory_missing = true
+source_url = https://chrome-infra-packages.appspot.com/dl/fuchsia/sdk/core/linux-amd64/+/version:34.20261202.3.1
+source_filename = fuchsia-sdk-34.20261202.3.1.zip
+source_hash = 65e2ffd03e8493f5074c2680158854fcfab47f318fde5dc3ab7f4469e08a8396
+patch_directory = fuchsia-sdk
+
+[provide]
+fuchsia.gpu.magma = fuchsia_gpu_magma_dep
+fuchsia.io = fuchsia_io_dep
+zircon = zircon_dep

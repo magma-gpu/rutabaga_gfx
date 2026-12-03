@@ -194,6 +194,11 @@ impl<W: std::io::Write> Encoder<W> {
                     ext.header.p_next = if next != 0 { 1 } else { 0 };
                     self.write_bytes(zerocopy::IntoBytes::as_bytes(&ext))?;
                 }
+                MAGMA_STRUCTURE_TYPE_FUCHSIA_ENUMERATE_INFO => {
+                    let mut ext = unsafe { *(curr as *const MagmaFuchsiaEnumerateInfo) };
+                    ext.header.p_next = if next != 0 { 1 } else { 0 };
+                    self.write_bytes(zerocopy::IntoBytes::as_bytes(&ext))?;
+                }
                 _ => {
                     return Err(std::io::Error::new(
                         std::io::ErrorKind::InvalidData,
@@ -482,6 +487,19 @@ impl<W: std::io::Write> Encoder<W> {
     pub fn encode_enumerate_physical_devices_info(
         &mut self,
         msg: &MagmaEnumeratePhysicalDevicesInfo,
+    ) -> std::io::Result<()> {
+        let mut obj = *msg;
+        let p_next = obj.header.p_next as usize as u64;
+        obj.header.p_next = if p_next != 0 { 1 } else { 0 };
+        self.write_bytes(zerocopy::IntoBytes::as_bytes(&obj))?;
+        if p_next != 0 {
+            self.encode_extensible_chain(p_next)?;
+        }
+        Ok(())
+    }
+    pub fn encode_fuchsia_enumerate_info(
+        &mut self,
+        msg: &MagmaFuchsiaEnumerateInfo,
     ) -> std::io::Result<()> {
         let mut obj = *msg;
         let p_next = obj.header.p_next as usize as u64;
@@ -1017,6 +1035,9 @@ impl<W: std::io::Write> Encoder<W> {
             MagmaExtensibleStruct::VirtioSeqnoInfo(msg) => self.encode_virtio_seqno_info(msg),
             MagmaExtensibleStruct::EnumeratePhysicalDevicesInfo(msg) => {
                 self.encode_enumerate_physical_devices_info(msg)
+            }
+            MagmaExtensibleStruct::FuchsiaEnumerateInfo(msg) => {
+                self.encode_fuchsia_enumerate_info(msg)
             }
         }
     }

@@ -140,6 +140,21 @@ TEST(MagmaEnumerateTest, FilterByDeviceTypeAndVendor) {
     EXPECT_EQ(magma_enumerate_physical_devices(&npu_info, &npu_count, nullptr),
               MAGMA_STATUS_SUCCESS);
     EXPECT_EQ(npu_count, 0u);
+
+#if !defined(__Fuchsia__)
+    // Chained fuchsia enumerate info in p_next must parse cleanly on non-Fuchsia hosts.
+    struct magma_fuchsia_enumerate_info fuchsia_info = {};
+    fuchsia_info.header.s_type = MAGMA_STRUCTURE_TYPE_FUCHSIA_ENUMERATE_INFO;
+    fuchsia_info.header.size = sizeof(fuchsia_info);
+    fuchsia_info.directory_channel = 0x1234;
+
+    auto chained_info = MakeEnumerateInfo(MAGMA_DEVICE_TYPE_GPU);
+    chained_info.header.p_next = &fuchsia_info;
+    uint32_t chained_count = 0;
+    EXPECT_EQ(magma_enumerate_physical_devices(&chained_info, &chained_count, nullptr),
+              MAGMA_STATUS_SUCCESS);
+    EXPECT_GT(chained_count, 0u);
+#endif
 }
 
 TEST_F(MagmaFfiTest, PhysicalDeviceProperties) {

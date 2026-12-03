@@ -26,6 +26,8 @@ use crate::magma::memory::AddressSpace;
 use crate::magma::memory::Buffer;
 use crate::magma::queue::Queue;
 use crate::magma::semaphore::Semaphore;
+#[cfg(target_os = "fuchsia")]
+use crate::magma::sys::platform::count_devices as platform_count_devices;
 use crate::magma::sys::platform::enumerate_devices as platform_enumerate_devices;
 use crate::magma::traits::BackendDevice;
 use crate::magma::traits::BackendPhysicalDevice;
@@ -113,6 +115,11 @@ pub fn count_devices(info: Option<&MagmaEnumeratePhysicalDevicesInfo>) -> Result
         if !info.device_types.is_empty() && !info.device_types.contains(MagmaDeviceType::Gpu) {
             return Ok(0);
         }
+    }
+
+    #[cfg(target_os = "fuchsia")]
+    if std::env::var(VIRTGPU_KUMQUAT_ENABLED).is_err() {
+        return platform_count_devices(info);
     }
 
     enumerate_devices(info).map(|devices| devices.len())
