@@ -20,4 +20,5 @@ log = "0.4"
 [features]
 gbm = ["rutabaga_gfx/gbm"]
 gfxstream = ["rutabaga_gfx/gfxstream"]
+magma = ["rutabaga_gfx/magma"]
 vulkano = ["rutabaga_gfx/vulkano"]
