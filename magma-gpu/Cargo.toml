@@ -23,7 +23,6 @@ remain = "0.2"
 thiserror = "2.0.6"
 zerocopy = { version = "0.8.13", features = ["derive"] }
 log = "0.4.22"
-rustix = "1.0.7"
 
 [target.'cfg(any(target_os = "android", target_os = "linux"))'.dependencies]
 rustix = { version = "1.0.7", features = ["event", "fs", "mm", "net", "param", "pipe", "thread"] }
@@ -31,6 +30,9 @@ rustix = { version = "1.0.7", features = ["event", "fs", "mm", "net", "param", "
 [target.'cfg(target_vendor = "apple")'.dependencies]
 mach2 = "0.7.0"
 rustix = { version = "1.0.7", features = ["event", "fs", "mm", "net", "param", "pipe", "shm"] }
+
+[target.'cfg(windows)'.dependencies]
+rustix = "1.0.7"
 
 [target.'cfg(windows)'.dependencies.windows-sys]
 version = "0.61.1"

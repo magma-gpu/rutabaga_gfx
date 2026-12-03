@@ -315,6 +315,9 @@ pub fn decode_extensible_struct(reader: &mut Reader) -> Option<MagmaExtensibleSt
         MAGMA_STRUCTURE_TYPE_ENUMERATE_PHYSICAL_DEVICES_INFO => Some(
             MagmaExtensibleStruct::EnumeratePhysicalDevicesInfo(reader.read_try_obj().ok()?),
         ),
+        MAGMA_STRUCTURE_TYPE_FUCHSIA_ENUMERATE_INFO => Some(
+            MagmaExtensibleStruct::FuchsiaEnumerateInfo(reader.read_try_obj().ok()?),
+        ),
         _ => None,
     }
 }

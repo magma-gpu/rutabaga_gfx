@@ -226,6 +226,7 @@ typedef enum {
     MAGMA_STRUCTURE_TYPE_TIMESTAMP_PROPERTIES = 0x0000000D,
     MAGMA_STRUCTURE_TYPE_VENDOR_QUERY = 0x00000015,
     MAGMA_STRUCTURE_TYPE_ENUMERATE_PHYSICAL_DEVICES_INFO = 0x00000013,
+    MAGMA_STRUCTURE_TYPE_FUCHSIA_ENUMERATE_INFO = 0x00000014,
 } magma_structure_type_t;
 
 struct magma_structure_type_header {
@@ -365,6 +366,12 @@ struct magma_enumerate_physical_devices_info {
     magma_device_type_t device_types;
     magma_vendor_id_t vendor_id;
     uint16_t _padding;
+};
+
+struct magma_fuchsia_enumerate_info {
+    struct magma_structure_type_header header;
+    uint32_t directory_channel;
+    uint32_t _padding;
 };
 
 magma_status_t magma_enumerate_physical_devices(const struct magma_enumerate_physical_devices_info* info,

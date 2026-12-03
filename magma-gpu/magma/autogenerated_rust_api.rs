@@ -530,4 +530,26 @@ impl MagmaEnumeratePhysicalDevicesInfo {
             ..Default::default()
         }
     }
+
+    pub fn fuchsia_enumerate_info(&self) -> Option<&MagmaFuchsiaEnumerateInfo> {
+        self.get_extension::<MagmaFuchsiaEnumerateInfo>()
+    }
+
+    pub fn fuchsia_enumerate_info_mut(&mut self) -> Option<&mut MagmaFuchsiaEnumerateInfo> {
+        unsafe { self.get_extension_mut::<MagmaFuchsiaEnumerateInfo>() }
+    }
+}
+
+impl MagmaFuchsiaEnumerateInfo {
+    pub fn new(directory_channel: u32) -> MagmaFuchsiaEnumerateInfo {
+        MagmaFuchsiaEnumerateInfo {
+            header: MagmaStructureTypeHeader {
+                stype: MagmaStructureType::FuchsiaEnumerateInfo as u32,
+                size: std::mem::size_of::<MagmaFuchsiaEnumerateInfo>() as u32,
+                p_next: 0,
+            },
+            directory_channel,
+            ..Default::default()
+        }
+    }
 }

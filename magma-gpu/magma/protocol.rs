@@ -322,6 +322,7 @@ pub const MAGMA_STRUCTURE_TYPE_VIRT_VENDOR_QUERY: u32 = 65542;
 pub const MAGMA_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_HEAP: u32 = 65540;
 pub const MAGMA_STRUCTURE_TYPE_VIRTIO_SEQNO_INFO: u32 = 65541;
 pub const MAGMA_STRUCTURE_TYPE_ENUMERATE_PHYSICAL_DEVICES_INFO: u32 = 19;
+pub const MAGMA_STRUCTURE_TYPE_FUCHSIA_ENUMERATE_INFO: u32 = 20;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, TryFromBytes, IntoBytes, Immutable)]
 #[repr(u32)]
@@ -346,6 +347,7 @@ pub enum MagmaStructureType {
     PhysicalDeviceMemoryHeap = 65540,
     VirtioSeqnoInfo = 65541,
     EnumeratePhysicalDevicesInfo = 19,
+    FuchsiaEnumerateInfo = 20,
 }
 
 #[derive(Debug, Default, Clone, Copy, FromBytes, IntoBytes, Immutable)]
@@ -895,6 +897,26 @@ unsafe impl MagmaTaggedStructure for MagmaEnumeratePhysicalDevicesInfo {
         &mut self.header
     }
 }
+#[derive(Debug, Default, Clone, Copy, TryFromBytes, IntoBytes, Immutable)]
+#[repr(C)]
+pub struct MagmaFuchsiaEnumerateInfo {
+    pub header: MagmaStructureTypeHeader,
+    pub directory_channel: u32,
+    pub _padding: u32,
+}
+
+unsafe impl MagmaTaggedStructure for MagmaFuchsiaEnumerateInfo {
+    const STRUCTURE_TYPE: MagmaStructureType = MagmaStructureType::FuchsiaEnumerateInfo;
+
+    fn header(&self) -> &MagmaStructureTypeHeader {
+        &self.header
+    }
+
+    fn header_mut(&mut self) -> &mut MagmaStructureTypeHeader {
+        &mut self.header
+    }
+}
+unsafe impl MagmaExtends<MagmaEnumeratePhysicalDevicesInfo> for MagmaFuchsiaEnumerateInfo {}
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug)]
 pub enum MagmaExtensibleStruct {
@@ -918,6 +940,7 @@ pub enum MagmaExtensibleStruct {
     PhysicalDeviceMemoryHeap(MagmaPhysicalDeviceMemoryHeap),
     VirtioSeqnoInfo(MagmaVirtioSeqnoInfo),
     EnumeratePhysicalDevicesInfo(MagmaEnumeratePhysicalDevicesInfo),
+    FuchsiaEnumerateInfo(MagmaFuchsiaEnumerateInfo),
 }
 
 #[repr(C, align(8))]

@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: MIT
 
 magma_generated_libs = []
+magma_native_libs = []
+dep_magma_native = []
 
 dep_windows_sys = null_dep
 dep_libc_rs = null_dep
@@ -91,6 +93,21 @@ elif host_machine.system() == 'windows'
     fallback: ['windows-sys-0.6-rs', 'dep_windows_sys'],
     required: true,
   )
+elif host_machine.system() == 'fuchsia'
+  dep_fuchsia_magma_fidl = [
+    dependency('fuchsia.gpu.magma'),
+    dependency('fuchsia.io'),
+    dependency('zircon'),
+  ]
+  lib_fuchsia_fidl_shim = static_library(
+    'magma_gpu_fuchsia_fidl_shim',
+    'sys/fuchsia/fidl_shim.cc',
+    gnu_symbol_visibility : 'hidden',
+    override_options : ['cpp_std=c++20'],
+    dependencies : dep_fuchsia_magma_fidl,
+  )
+  magma_native_libs += [lib_fuchsia_fidl_shim]
+  dep_magma_native += dep_fuchsia_magma_fidl
 endif
 
 dep_bitflags = dependency('bitflags',

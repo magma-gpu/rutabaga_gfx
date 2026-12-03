@@ -69,7 +69,7 @@ if with_virgl_renderer
   dep_rutabaga_gfx += dep_virgl
 endif
 
-if with_magma and with_ffi and with_tests
+if host_machine.system() == 'fuchsia' or (with_magma and with_ffi and with_tests)
   add_languages('cpp', native: false)
 endif
 if with_magma

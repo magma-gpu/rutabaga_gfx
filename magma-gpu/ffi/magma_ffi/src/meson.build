@@ -33,7 +33,20 @@ libmagma_ffi = static_library(
 
 inc_magma_ffi = include_directories('../include')
 
+dep_magma_ffi_extra = []
+if host_machine.system() == 'fuchsia'
+  if not is_variable('dep_magma_gpu_native')
+    dep_magma_gpu_native = dependency('magma-gpu-native',
+      version : '>= 0.1.90',
+      fallback : ['magma-gpu-0.1-rs', 'dep_magma_gpu_native'],
+      required : true,
+    )
+  endif
+  dep_magma_ffi_extra += [dep_magma_gpu_native]
+endif
+
 dep_magma_ffi = declare_dependency(
   link_with : libmagma_ffi,
+  dependencies : dep_magma_ffi_extra,
   include_directories : inc_magma_ffi,
 )
