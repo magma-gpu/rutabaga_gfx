@@ -63,11 +63,20 @@ if with_virgl_renderer
 endif
 
 with_magma = host_machine.system() in ['linux', 'android', 'windows']
+if with_magma and with_ffi and with_tests
+  add_languages('cpp', native: false)
+endif
 if with_magma
   subdir('magma-gpu/magma/headers')
   subdir('magma-gpu/magma')
 endif
 subdir('magma-gpu/lib')
+if with_magma and with_ffi
+  subdir('magma-gpu/ffi/magma_ffi/src')
+  if with_tests
+    subdir('magma-gpu/ffi/magma_ffi/tests')
+  endif
+endif
 subdir('src')
 
 if with_ffi

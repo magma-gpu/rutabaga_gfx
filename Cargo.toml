@@ -5,6 +5,7 @@ members = [
     "ffi",
     "kumquat/server",
     "magma-gpu",
+    "magma-gpu/ffi/magma_ffi",
 ]
 
 [package]

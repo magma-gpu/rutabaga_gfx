@@ -1,0 +1,9 @@
+# Copyright 2026 The Magma GPU Project
+# SPDX-License-Identifier: MIT
+
+option(
+  'build-tests',
+  type : 'boolean',
+  value : false,
+  description : 'Build magma_ffi tests',
+)
