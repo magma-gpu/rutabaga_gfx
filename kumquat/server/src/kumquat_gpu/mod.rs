@@ -360,16 +360,17 @@ impl KumquatGpuConnection {
                         .get_mut(&cmd.ctx_id)
                         .ok_or(RutabagaError::InvalidContextId)?;
 
-                    let _ = ctx
-                        .resources
-                        .remove(&cmd.resource_id)
-                        .ok_or(RutabagaError::InvalidResourceId)?;
+                    if !ctx.resources.contains_key(&cmd.resource_id) {
+                        return Err(RutabagaError::InvalidResourceId.into());
+                    }
 
-                    let _ = kumquat_gpu
+                    kumquat_gpu
                         .rutabaga
                         .lock()
                         .unwrap()
-                        .context_detach_resource(cmd.ctx_id, cmd.resource_id);
+                        .context_detach_resource(cmd.ctx_id, cmd.resource_id)?;
+
+                    ctx.resources.remove(&cmd.resource_id);
                 }
                 KumquatGpuProtocol::ResourceCreate3d(cmd) => {
                     let ctx = self
