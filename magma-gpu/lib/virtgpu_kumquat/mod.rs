@@ -4,4 +4,5 @@
 pub mod defines;
 mod virtgpu_kumquat_impl;
 
+pub use virtgpu_kumquat_impl::SyncObjWaitTarget;
 pub use virtgpu_kumquat_impl::VirtGpuKumquat;

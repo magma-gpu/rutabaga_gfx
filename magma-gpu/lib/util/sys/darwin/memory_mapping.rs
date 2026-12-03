@@ -48,7 +48,7 @@ impl Drop for MemoryMapping {
 impl MemoryMapping {
     fn do_mmap(
         descriptor: &OwnedDescriptor,
-        offset: usize,
+        offset: u64,
         size: usize,
         map_info: u32,
     ) -> MagmaGpuResult<MemoryMapping> {
@@ -67,16 +67,7 @@ impl MemoryMapping {
         // SAFETY:
         // The inputs to the mmap() system call have been verified, and
         // the kernel is trusted to deliver a correct result.
-        let addr = unsafe {
-            mmap(
-                null_mut(),
-                size,
-                prot,
-                MapFlags::SHARED,
-                fd,
-                offset.try_into().unwrap(),
-            )?
-        };
+        let addr = unsafe { mmap(null_mut(), size, prot, MapFlags::SHARED, fd, offset)? };
 
         Ok(MemoryMapping { addr, size })
     }
@@ -91,7 +82,7 @@ impl MemoryMapping {
 
     pub fn from_offset(
         descriptor: &OwnedDescriptor,
-        offset: usize,
+        offset: u64,
         size: usize,
     ) -> MagmaGpuResult<MemoryMapping> {
         Self::do_mmap(descriptor, offset, size, MAGMA_MAP_ACCESS_RW)

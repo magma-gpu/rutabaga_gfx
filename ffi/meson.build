@@ -5,7 +5,7 @@ librutabaga_gfx_ffi = library(
   'rutabaga_gfx_ffi',
   'src/lib.rs',
   dependencies: dep_rutabaga_gfx,
-  link_with: [librutabaga_gfx, libmagma_gpu_rs],
+  link_with: [librutabaga_gfx],
   rust_abi: 'c',
   rust_args: dep_link_args,
   install: true,

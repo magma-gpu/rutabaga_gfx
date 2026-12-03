@@ -1,0 +1,17 @@
+# Copyright 2026 The Magma GPU Project
+# SPDX-License-Identifier: MIT
+
+[api]
+name = "magma_amdgpu"
+major_version = 0
+minor_version = 1
+patch_version = 0
+
+[copyright]
+spdx = "MIT"
+holder = "The Magma GPU Project"
+year = 2026
+
+[out_dir_info.client]
+header = "ffi/magma_ffi/include/magma_amdgpu.h"
+protocol = "magma/vendor/amdgpu.rs"

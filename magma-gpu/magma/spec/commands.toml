@@ -1,0 +1,387 @@
+# Copyright 2026 The Magma GPU Project
+# SPDX-License-Identifier: MIT
+
+[[commands]]
+name = "magma_enumerate_physical_devices"
+target = "enumerate_devices"
+inputs = [
+    { name = "info", type = "MagmaEnumeratePhysicalDevicesInfo", direction = "in" },
+    { name = "num_devices", type = "uint32_t", direction = "inout" },
+    { name = "physical_devices", type = "PhysicalDevice", array = { size = "num_devices" }, direction = "inout" },
+]
+output = "MagmaStatus"
+aspects = [ "ffi", "rust_api" ]
+manual = true
+response = true
+
+[[commands]]
+name = "MagmaPhysicalDeviceCreateDevice"
+inputs = [
+    { name = "physical_device", type = "PhysicalDevice", direction = "in" },
+    { name = "device", type = "Device", direction = "inout" },
+]
+output = "MagmaStatus"
+aspects = [ "common" ]
+response = true
+
+[[commands]]
+name = "MagmaDeviceGetMemoryBudget"
+inputs = [
+    { name = "device", type = "Device", direction = "in" },
+    { name = "heap_idx", type = "uint32_t", direction = "in" },
+    { name = "budget", type = "MagmaHeapBudget", direction = "inout" },
+]
+output = "MagmaStatus"
+aspects = [ "common" ]
+response = true
+
+[[commands]]
+name = "MagmaDeviceCreateBuffer"
+inputs = [
+    { name = "device", type = "Device", direction = "in" },
+    { name = "info", type = "MagmaCreateBufferInfo", direction = "in" },
+    { name = "buffer_out", type = "Buffer", direction = "inout" },
+]
+output = "MagmaStatus"
+aspects = [ "common" ]
+manual = true
+response = true
+
+[[commands]]
+name = "MagmaDeviceCreateAddressSpace"
+inputs = [
+    { name = "device", type = "Device", direction = "in" },
+    { name = "address_space", type = "AddressSpace", direction = "inout" },
+]
+output = "MagmaStatus"
+aspects = [ "common" ]
+response = true
+
+[[commands]]
+name = "MagmaDeviceCreateQueue"
+inputs = [
+    { name = "device", type = "Device", direction = "in" },
+    { name = "address_space", type = "AddressSpace", direction = "in" },
+    { name = "info", type = "MagmaCreateQueueInfo", direction = "in" },
+    { name = "queue", type = "Queue", direction = "inout" },
+]
+output = "MagmaStatus"
+aspects = [ "common" ]
+response = true
+
+[[commands]]
+name = "MagmaDeviceRelease"
+inputs = [
+    { name = "device", type = "Device", direction = "inout" },
+]
+output = "MagmaStatus"
+aspects = [ "common" ]
+destructor = true
+
+[[commands]]
+name = "MagmaPhysicalDeviceRelease"
+inputs = [
+    { name = "physical_device", type = "PhysicalDevice", direction = "inout" },
+]
+output = "MagmaStatus"
+aspects = [ "common" ]
+destructor = true
+
+[[commands]]
+name = "MagmaBufferRelease"
+inputs = [
+    { name = "buffer", type = "Buffer", direction = "inout" },
+]
+output = "MagmaStatus"
+aspects = [ "common" ]
+destructor = true
+
+[[commands]]
+name = "MagmaQueueRelease"
+inputs = [
+    { name = "queue", type = "Queue", direction = "inout" },
+]
+output = "MagmaStatus"
+aspects = [ "common" ]
+destructor = true
+
+[[commands]]
+name = "MagmaAddressSpaceRelease"
+inputs = [
+    { name = "address_space", type = "AddressSpace", direction = "inout" },
+]
+output = "MagmaStatus"
+aspects = [ "common" ]
+destructor = true
+
+
+[[commands]]
+name = "MagmaVirtioCreateRing"
+inputs = [
+    { name = "ring_idx", type = "u32", direction = "in" },
+    { name = "ring_blob_id", type = "u32", direction = "in" },
+]
+output = "MagmaStatus"
+aspects = [ "virtio" ]
+
+[[commands]]
+name = "MagmaQueueSubmit"
+target = "submit_command"
+inputs = [
+    { name = "queue", type = "Queue", direction = "in" },
+    { name = "submit_info", type = "MagmaSubmitInfo", direction = "in" },
+]
+output = "MagmaStatus"
+aspects = [ "common" ]
+response = true
+
+[[commands]]
+name = "MagmaDeviceCreateSemaphore"
+inputs = [
+    { name = "device", type = "Device", direction = "in" },
+    { name = "info", type = "MagmaCreateSemaphoreInfo", direction = "in" },
+    { name = "semaphore", type = "Semaphore", direction = "inout" },
+]
+output = "MagmaStatus"
+aspects = [ "common" ]
+response = true
+
+[[commands]]
+name = "MagmaSemaphoreRelease"
+inputs = [
+    { name = "semaphore", type = "Semaphore", direction = "inout" },
+]
+output = "MagmaStatus"
+aspects = [ "common" ]
+destructor = true
+
+# Wait for a binary semaphore until it is signaled or `rel_timeout_ns` elapses.
+# `rel_timeout_ns` is a relative timeout in nanoseconds
+# (0 = non-blocking poll; MAGMA_TIMEOUT_INFINITE = wait indefinitely).
+[[commands]]
+name = "MagmaSemaphoreWait"
+target = "wait"
+inputs = [
+    { name = "semaphore", type = "Semaphore", direction = "in" },
+    { name = "rel_timeout_ns", type = "u64", direction = "in" },
+]
+output = "MagmaStatus"
+aspects = [ "ffi" ]
+
+# Wait for multiple semaphores until all (default) or any
+# (`MAGMA_SEMAPHORE_WAIT_FLAGS_WAIT_ANY`) are signaled, or until
+# `rel_timeout_ns` elapses (`rel_timeout_ns` is a relative timeout in
+# nanoseconds; 0 = non-blocking poll; MAGMA_TIMEOUT_INFINITE = wait
+# indefinitely). `points` may be NULL for binary-only waits; otherwise it must
+# point to `count` target timeline points (ignored for binary entries).
+[[commands]]
+name = "MagmaSemaphoreWaitMany"
+target = "wait_many"
+inputs = [
+    { name = "semaphores", type = "Semaphore", array = { size = "count" }, direction = "in" },
+    { name = "points", type = "u64", array = { size = "count" }, direction = "in" },
+    { name = "count", type = "u32", direction = "in" },
+    { name = "flags", type = "MagmaSemaphoreWaitFlags", direction = "in" },
+    { name = "rel_timeout_ns", type = "u64", direction = "in" },
+]
+output = "MagmaStatus"
+aspects = [ "ffi" ]
+manual = true
+
+[[commands]]
+name = "MagmaSemaphoreSignal"
+target = "signal"
+inputs = [
+    { name = "semaphore", type = "Semaphore", direction = "in" },
+]
+output = "MagmaStatus"
+aspects = [ "common" ]
+response = true
+
+# Wait for a timeline semaphore to reach `point` or until `rel_timeout_ns`
+# elapses (`rel_timeout_ns` is a relative timeout in nanoseconds;
+# 0 = non-blocking poll; MAGMA_TIMEOUT_INFINITE = wait indefinitely).
+[[commands]]
+name = "MagmaSemaphoreTimelineWait"
+target = "timeline_wait"
+inputs = [
+    { name = "semaphore", type = "Semaphore", direction = "in" },
+    { name = "point", type = "u64", direction = "in" },
+    { name = "rel_timeout_ns", type = "u64", direction = "in" },
+    { name = "flags", type = "u32", direction = "in" },
+]
+output = "MagmaStatus"
+aspects = [ "common" ]
+response = true
+
+[[commands]]
+name = "MagmaSemaphoreTimelineSignal"
+target = "timeline_signal"
+inputs = [
+    { name = "semaphore", type = "Semaphore", direction = "in" },
+    { name = "point", type = "u64", direction = "in" },
+]
+output = "MagmaStatus"
+aspects = [ "common" ]
+response = true
+
+[[commands]]
+name = "MagmaSemaphoreTimelineQuery"
+target = "timeline_query"
+inputs = [
+    { name = "semaphore", type = "Semaphore", direction = "in" },
+    { name = "point_out", type = "u64", direction = "inout" },
+]
+output = "MagmaStatus"
+aspects = [ "common" ]
+response = true
+
+[[commands]]
+name = "MagmaPhysicalDeviceQuery"
+target = "query"
+inputs = [
+    { name = "physical_device", type = "PhysicalDevice", direction = "in" },
+    { name = "query", type = "void*", direction = "in" },
+]
+output = "MagmaStatus"
+aspects = [ "ffi" ]
+manual = true
+
+[[commands]]
+name = "MagmaQueueCheckStatus"
+target = "check_status"
+inputs = [
+    { name = "queue", type = "Queue", direction = "in" },
+]
+output = "MagmaStatus"
+aspects = [ "common" ]
+response = true
+
+# Simple whole-buffer CPU mapping convenience (primarily needed for backends
+# like Windows/WDDM where CPU access requires D3DKMTLock2/Unlock2 rather than
+# mapping an exported OS handle, and to avoid dma-buf export overhead for
+# internal BOs on Linux DRM).
+#
+# Intentionally scoped to basic whole-buffer mappings only: advanced OS
+# virtual-memory features (placed mappings such as VK_EXT_map_memory_placed,
+# partial ranges, custom alignment, constrained VA ranges, or custom VMARs)
+# should use magma_buffer_export() + native OS mapping (mmap / zx_vmar_map)
+# rather than expanding this API.
+#
+# Note: map/unmap is not refcounted internally; callers must manage nesting.
+[[commands]]
+name = "MagmaBufferMap"
+target = "map_cpu"
+inputs = [
+    { name = "buffer", type = "Buffer", direction = "in" },
+    { name = "mapping_out", type = "MagmaMapping", direction = "inout" },
+]
+output = "MagmaStatus"
+aspects = [ "ffi" ]
+
+[[commands]]
+name = "MagmaBufferUnmap"
+target = "unmap_cpu"
+inputs = [
+    { name = "buffer", type = "Buffer", direction = "in" },
+]
+output = "MagmaStatus"
+aspects = [ "ffi" ]
+
+[[commands]]
+name = "MagmaSemaphoreExport"
+inputs = [
+    { name = "semaphore", type = "Semaphore", direction = "in" },
+    { name = "handle_out", type = "MagmaHandle", direction = "inout" },
+]
+output = "MagmaStatus"
+aspects = [ "ffi" ]
+manual = true
+
+[[commands]]
+name = "MagmaSemaphoreImport"
+inputs = [
+    { name = "semaphore", type = "Semaphore", direction = "in" },
+    { name = "handle", type = "MagmaHandle", direction = "in" },
+]
+output = "MagmaStatus"
+aspects = [ "ffi" ]
+manual = true
+
+[[commands]]
+name = "MagmaBufferExport"
+inputs = [
+    { name = "buffer", type = "Buffer", direction = "in" },
+    { name = "handle_out", type = "MagmaHandle", direction = "inout" },
+]
+output = "MagmaStatus"
+aspects = [ "ffi" ]
+manual = true
+
+[[commands]]
+name = "MagmaVirtioPing"
+inputs = [
+    { name = "ring_idx", type = "u32", direction = "in" },
+]
+output = "MagmaStatus"
+aspects = [ "virtio" ]
+
+[[commands]]
+name = "MagmaVirtioCreateFence"
+inputs = [
+    { name = "ring_idx", type = "u32", direction = "in" },
+    { name = "guest_sync_id", type = "u32", direction = "in" },
+    { name = "wait_seqno", type = "u64", direction = "in" },
+]
+output = "MagmaStatus"
+aspects = [ "virtio" ]
+
+[[commands]]
+name = "MagmaVirtioImportBuffer"
+inputs = [
+    { name = "res_handle", type = "u32", direction = "in" },
+    { name = "buffer_out", type = "u32", direction = "in" },
+    { name = "size", type = "u64", direction = "in" },
+    { name = "cache_mode", type = "MagmaCacheMode", direction = "in" },
+]
+output = "MagmaStatus"
+aspects = [ "virtio" ]
+
+[[commands]]
+name = "MagmaSemaphoreReset"
+target = "reset"
+inputs = [
+    { name = "semaphore", type = "Semaphore", direction = "in" },
+]
+output = "MagmaStatus"
+aspects = [ "common" ]
+response = true
+
+# Directly map a buffer into a GPU address space synchronously.
+[[commands]]
+name = "MagmaAddressSpaceMapBuffer"
+target = "map_buffer_gpu"
+inputs = [
+    { name = "address_space", type = "AddressSpace", direction = "in" },
+    { name = "buffer", type = "Buffer", direction = "in" },
+    { name = "buffer_offset", type = "u64", direction = "in" },
+    { name = "gpu_va", type = "u64", direction = "in" },
+    { name = "size", type = "u64", direction = "in" },
+    { name = "flags", type = "MagmaGpuMapFlags", direction = "in" },
+]
+output = "MagmaStatus"
+aspects = [ "common" ]
+response = true
+
+# Directly unmap a GPU VA range from a GPU address space synchronously.
+[[commands]]
+name = "MagmaAddressSpaceUnmapBuffer"
+target = "unmap_buffer_gpu"
+inputs = [
+    { name = "address_space", type = "AddressSpace", direction = "in" },
+    { name = "gpu_va", type = "u64", direction = "in" },
+    { name = "size", type = "u64", direction = "in" },
+]
+output = "MagmaStatus"
+aspects = [ "common" ]
+response = true

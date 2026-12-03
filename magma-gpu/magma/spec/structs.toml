@@ -1,0 +1,321 @@
+# Copyright 2026 The Magma GPU Project
+# SPDX-License-Identifier: MIT
+
+[[structs]]
+name = 'MagmaHeap'
+aspects = [ "common" ]
+members = [
+    { name = "heap_size", type = "u64" },
+    { name = "heap_flags", type = "MagmaHeapFlag" },
+    { name = "supported_cache_modes", type = "MagmaCacheMode" },
+    { name = "supported_flags", type = "MagmaBufferFlag" },
+]
+
+[[structs]]
+name = 'MagmaHeapBudget'
+aspects = [ "common" ]
+members = [
+    { name = "budget", type = "u64" },
+    { name = "usage", type = "u64" },
+]
+
+[[structs]]
+name = 'MagmaPciBusInfo'
+aspects = [ "common" ]
+members = [
+    { name = "domain", type = "u16" },
+    { name = "subvendor_id", type = "u16" },
+    { name = "subdevice_id", type = "u16" },
+    { name = "revision_id", type = "u8" },
+    { name = "bus", type = "u8" },
+    { name = "device", type = "u8" },
+    { name = "function", type = "u8" },
+]
+
+[[structs]]
+name = 'MagmaCreateQueueInfo'
+aspects = [ "common" ]
+members = [
+    { name = "queue_family_idx", type = "u32" },
+    { name = "priority", type = "MagmaQueuePriority" },
+    { name = "flags", type = "u32" },
+]
+
+[[structs]]
+name = 'MagmaQueueFamilyProperties'
+aspects = [ "common" ]
+members = [
+    { name = "queue_flags", type = "MagmaQueueFlags" },
+    { name = "queue_count", type = "u32" },
+]
+
+[[structs]]
+name = 'MagmaMapping'
+aspects = [ "ffi" ]
+members = [
+    { name = "ptr", type = "void*" },
+    { name = "size", type = "u64" },
+]
+
+[[structs]]
+name = 'MagmaHandle'
+aspects = [ "ffi" ]
+members = [
+    { name = "os_handle", type = "int64_t" },
+    { name = "handle_type", type = "MagmaHandleType" },
+]
+
+[[extensible_structs]]
+name = 'MagmaCreateBufferInfo'
+stype = { name = "CreateBufferInfo", value = 0x00000001 }
+members = [
+    { name = "size", type = "u64" },
+    { name = "alignment", type = "u32" },
+    { name = "heap_mask", type = "u32" },
+    { name = "cache_mode", type = "MagmaCacheMode" },
+    { name = "flags", type = "MagmaBufferFlag" },
+    { name = "vendor_flags", type = "u32" },
+]
+
+[[extensible_structs]]
+name = 'MagmaImportHandleInfo'
+extends = 'MagmaCreateBufferInfo'
+aspects = [ "ffi" ]
+stype = { name = "ImportHandleInfo", value = 0x00000016 }
+members = [
+    { name = "handle", type = "MagmaHandle" },
+]
+
+[[extensible_structs]]
+name = 'MagmaDeviceCreateInfo'
+aspects = [ "common" ]
+stype = { name = "DeviceCreateInfo", value = 0x00000002 }
+members = [
+    { name = "flags", type = "u32" },
+]
+
+[[extensible_structs]]
+name = 'MagmaSubmitSyncInfo'
+stype = { name = "SubmitSyncInfo", value = 0x00000003 }
+members = [
+    { name = "num_wait_semaphores", type = "u32" },
+    { name = "num_signal_semaphores", type = "u32" },
+    { name = "wait_semaphores", type = "Semaphore", array = { size = "num_wait_semaphores" } },
+    { name = "signal_semaphores", type = "Semaphore", array = { size = "num_signal_semaphores" } },
+    { name = "wait_points", type = "u64", array = { size = "num_wait_semaphores" } },
+    { name = "signal_points", type = "u64", array = { size = "num_signal_semaphores" } },
+]
+
+[[extensible_structs]]
+name = 'MagmaSubmitInfo'
+stype = { name = "SubmitInfo", value = 0x00000004 }
+members = [
+    { name = "flags", type = "u32" },
+    { name = "sync_info", type = "MagmaSubmitSyncInfo" },
+]
+
+[[extensible_structs]]
+name = 'MagmaSubmitAddressSpaceInfo'
+extends = 'MagmaSubmitInfo'
+rust_member_name = 'address_space_info'
+stype = { name = "SubmitAddressSpaceInfo", value = 0x00000005 }
+members = [
+    { name = "command_va", type = "u64" },
+    { name = "length", type = "u64" },
+]
+
+[[extensible_structs]]
+name = 'MagmaSubmitBufferInfo'
+extends = 'MagmaSubmitInfo'
+rust_member_name = 'buffer_info'
+stype = { name = "SubmitBufferInfo", value = 0x00000006 }
+members = [
+    { name = "command_buffer", type = "Buffer" },
+    { name = "start_offset", type = "u64" },
+    { name = "length", type = "u64" },
+]
+
+[[extensible_structs]]
+name = 'MagmaSubmitMapBufferInfo'
+extends = 'MagmaSubmitInfo'
+rust_member_name = 'map_buffer_info'
+stype = { name = "SubmitMapBufferInfo", value = 0x00000009 }
+members = [
+    { name = "buffer", type = "Buffer" },
+    { name = "buffer_offset", type = "u64" },
+    { name = "gpu_va", type = "u64" },
+    { name = "size", type = "u64" },
+    { name = "flags", type = "MagmaGpuMapFlags" },
+]
+
+[[extensible_structs]]
+name = 'MagmaSubmitUnmapBufferInfo'
+extends = 'MagmaSubmitInfo'
+rust_member_name = 'unmap_buffer_info'
+stype = { name = "SubmitUnmapBufferInfo", value = 0x0000000a }
+members = [
+    { name = "gpu_va", type = "u64" },
+    { name = "size", type = "u64" },
+]
+
+[[extensible_structs]]
+name = 'MagmaSubmitResourcesInfo'
+extends = 'MagmaSubmitInfo'
+rust_member_name = 'resources_info'
+stype = { name = "SubmitResourcesInfo", value = 0x00000012 }
+members = [
+    { name = "num_resources", type = "u32" },
+    { name = "buffers", type = "Buffer", array = { size = "num_resources" } },
+]
+
+[[extensible_structs]]
+name = 'MagmaCreateSemaphoreInfo'
+stype = { name = "CreateSemaphoreInfo", value = 0x00000007 }
+members = [
+    { name = "semaphore_type", type = "u32" },
+    { name = "use_flags", type = "MagmaSemaphoreUseFlags" },
+    { name = "initial_point", type = "u64" },
+]
+
+[[extensible_structs]]
+name = 'MagmaSyncProperties'
+aspects = [ "common" ]
+stype = { name = "SyncProperties", value = 0x00000008 }
+members = [
+    { name = "capabilities", type = "u32" },
+    { name = "max_timeline_value_difference", type = "u64" },
+]
+
+[[extensible_structs]]
+name = 'MagmaMemoryProperties'
+aspects = [ "common" ]
+stype = { name = "MemoryProperties", value = 0x0000000b }
+members = [
+    { name = "memory_heap_count", type = "u32" },
+    { name = "memory_heaps", type = "MagmaHeap", array = { size = "MAGMA_MAX_MEMORY_HEAPS" } },
+]
+
+
+[[extensible_structs]]
+name = 'MagmaVirtCapabilities'
+aspects = [ "virtio", "rust_api" ]
+stype = { name = "VirtCapabilities", value = 0x00010001 }
+members = [
+    { name = "capset_version", type = "u32" },
+    { name = "num_physical_devices", type = "u32" },
+    { name = "blob_preference", type = "VirtioGpuBlobPreference" },
+    { name = "ring_buffer_len", type = "u64" },
+]
+
+[[extensible_structs]]
+name = 'MagmaPhysicalDeviceInfo'
+extends = 'MagmaVirtCapabilities'
+rust_member_name = 'physical_device_info'
+aspects = [ "common" ]
+stype = { name = "PhysicalDeviceInfo", value = 0x00010002 }
+members = [
+    { name = "bus_type", type = "u32" },
+    { name = "vendor_id", type = "MagmaVendorId" },
+    { name = "device_id", type = "u16" },
+    { name = "flags", type = "u32" },
+    { name = "pci_bus_info", type = "MagmaPciBusInfo" },
+    { name = "queue_family_count", type = "u32" },
+    { name = "queue_families", type = "MagmaQueueFamilyProperties", array = { size = "MAGMA_MAX_QUEUES" } },
+]
+
+[[extensible_structs]]
+name = 'MagmaAddressSpaceProperties'
+extends = 'MagmaPhysicalDeviceInfo'
+rust_member_name = 'address_space_properties'
+aspects = [ "common" ]
+stype = { name = "AddressSpaceProperties", value = 0x0000000c }
+members = [
+    { name = "va_start", type = "u64" },
+    { name = "va_size", type = "u64" },
+    { name = "mem_alignment", type = "u64" },
+]
+
+[[extensible_structs]]
+name = 'MagmaTimestampProperties'
+extends = 'MagmaPhysicalDeviceInfo'
+rust_member_name = 'timestamp_properties'
+aspects = [ "common" ]
+stype = { name = "TimestampProperties", value = 0x0000000d }
+members = [
+    { name = "timestamp_frequency", type = "u64" },
+]
+
+# Generic vendor-specific physical device query. Multiple magma_vendor_query
+# nodes may be chained in a single magma_physical_device_query() p_next chain.
+# Vendor query IDs are namespaced as ((uint64_t)vendor_id << 32) | local_id and
+# defined in per-vendor headers (e.g. magma_intel.h, magma_adreno.h).
+[[extensible_structs]]
+name = 'MagmaVendorQuery'
+extends = 'MagmaPhysicalDeviceInfo'
+aspects = [ "ffi" ]
+stype = { name = "VendorQuery", value = 0x00000015 }
+members = [
+    { name = "query_id", type = "u64" },
+    { name = "result", type = "u64" },
+    { name = "buffer_size", type = "u64" },
+    { name = "buffer", type = "void*" },
+]
+
+# Generic startup capset TLV entry carrying a static vendor query value from
+# host to guest over Virtio-GPU / Kumquat.
+[[extensible_structs]]
+name = 'MagmaVirtVendorQuery'
+extends = 'MagmaPhysicalDeviceInfo'
+rust_member_name = 'virt_vendor_query'
+aspects = [ "virtio", "rust_api" ]
+stype = { name = "VirtVendorQuery", value = 0x00010006 }
+members = [
+    { name = "query_id", type = "u64" },
+    { name = "result", type = "u64" },
+    { name = "is_buffer", type = "u32" },
+    { name = "data_size", type = "u32" },
+    { name = "data", type = "u8", array = { size = "data_size" } },
+]
+
+[[extensible_structs]]
+name = 'MagmaPhysicalDeviceMemoryHeap'
+extends = 'MagmaPhysicalDeviceInfo'
+rust_member_name = 'memory_heap'
+aspects = [ "virtio", "rust_api" ]
+stype = { name = "PhysicalDeviceMemoryHeap", value = 0x00010004 }
+members = [
+    { name = "heap_size", type = "u64" },
+    { name = "heap_flags", type = "MagmaHeapFlag" },
+    { name = "supported_cache_modes", type = "MagmaCacheMode" },
+    { name = "supported_flags", type = "MagmaBufferFlag" },
+]
+
+[[extensible_structs]]
+name = 'MagmaVirtioSeqnoInfo'
+extends = [
+    'MagmaQueueSubmit',
+    'MagmaBufferRelease',
+    'MagmaSemaphoreRelease',
+    'MagmaSemaphoreReset',
+    'MagmaSemaphoreSignal',
+    'MagmaSemaphoreTimelineSignal',
+]
+rust_member_name = 'virtio_seqno_info'
+aspects = [ "virtio", "rust_api" ]
+stype = { name = "VirtioSeqnoInfo", value = 0x00010005 }
+members = [
+    { name = "ring_idx", type = "u32" },
+    { name = "wait_seqno", type = "u64" },
+]
+
+[[extensible_structs]]
+name = 'MagmaEnumeratePhysicalDevicesInfo'
+aspects = [ "common" ]
+stype = { name = "EnumeratePhysicalDevicesInfo", value = 0x00000013 }
+members = [
+    { name = "api_version", type = "u32" },
+    { name = "flags", type = "u32" },
+    { name = "device_types", type = "MagmaDeviceType" },
+    { name = "vendor_id", type = "MagmaVendorId" },
+]
+

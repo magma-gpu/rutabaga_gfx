@@ -1,0 +1,25 @@
+# Copyright 2026 The Magma GPU Project
+# SPDX-License-Identifier: MIT
+
+[[structs]]
+name = 'MagmaAmdgpuDeviceInfo'
+aspects = [ "common" ]
+members = [
+    { name = "max_engine_clock", type = "u64" },
+    { name = "max_memory_clock", type = "u64" },
+    { name = "ids_flags", type = "u64" },
+    { name = "chip_rev", type = "u32" },
+    { name = "external_rev", type = "u32" },
+    { name = "family", type = "u32" },
+    { name = "num_shader_engines", type = "u32" },
+    { name = "num_shader_arrays_per_engine", type = "u32" },
+    { name = "cu_active_number", type = "u32" },
+    { name = "enabled_rb_pipes_mask", type = "u32" },
+    { name = "num_rb_pipes", type = "u32" },
+    { name = "vram_type", type = "u32" },
+    { name = "vram_bit_width", type = "u32" },
+    { name = "wave_front_size", type = "u32" },
+    { name = "num_shader_visible_vgprs", type = "u32" },
+    { name = "num_cu_per_sh", type = "u32" },
+    { name = "num_tcc_blocks", type = "u32" },
+]

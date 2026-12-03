@@ -1,20 +1,25 @@
-// Copyright 2025 Google
+// Copyright 2026 The Magma GPU Project
 // SPDX-License-Identifier: MIT
 
 mod amdgpu;
 mod bindings;
 mod common;
 mod drm;
-mod i915;
+mod kgsl;
 mod macros;
-mod msm;
+mod panthor;
+mod virtgpu;
 mod xe;
 
-pub use amdgpu::AmdGpu;
+pub use amdgpu::AmdGpuPhysicalDevice;
 pub use common::enumerate_devices;
+pub use common::DrmDeviceDescriptor;
+pub use common::LinuxDescriptor;
+pub use common::LinuxDeviceNode;
 pub use common::PlatformDevice;
 pub use common::PlatformPhysicalDevice;
 pub use drm::*;
-pub use i915::I915;
-pub use msm::Msm;
-pub use xe::Xe;
+pub use kgsl::KgslPhysicalDevice;
+pub use panthor::PanthorPhysicalDevice;
+pub use virtgpu::virtgpu_enumerate_devices;
+pub use xe::XePhysicalDevice;

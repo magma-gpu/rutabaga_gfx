@@ -1,0 +1,26 @@
+# Copyright 2026 The Magma GPU Project
+# SPDX-License-Identifier: MIT
+#
+# Intel vendor-specific Magma query IDs and flags.
+# Query IDs are vendor-namespaced as ((MAGMA_VENDOR_ID_INTEL << 32) | local_id).
+
+[[constants]]
+name = "MAGMA_INTEL_QUERY_DEVICE_INFO"
+type = "u64"
+value = 0x0000808600000001
+
+[[constants]]
+name = "MAGMA_INTEL_QUERY_HWCONFIG"
+type = "u64"
+value = 0x0000808600000002
+
+[[flags]]
+name = 'MagmaIntelConfigFlag'
+type = "u32"
+[flags.entries]
+HasVram = 0x00000001
+HasLowLatency = 0x00000002
+HasCpuAddrMirror = 0x00000004
+HasNoCompressionHint = 0x00000008
+HasStateCachePerfFix = 0x00000010
+HasPurgingSupport = 0x00000020

@@ -1,4 +1,4 @@
-# Copyright © 2024 Google
+# Copyright 2026 The Magma GPU Project
 # SPDX-License-Identifier: MIT
 
 magma_generated_libs = []
@@ -6,19 +6,8 @@ magma_generated_libs = []
 dep_windows_sys = null_dep
 dep_libc_rs = null_dep
 if host_machine.system() == 'linux' or host_machine.system() == 'android'
-  i915_zerocopy_types = [
-    'drm_i915_gem_memory_class_instance',
-    'drm_i915_memory_region_info',
-    'drm_i915_memory_region_info__bindgen_ty_1',
-    'drm_i915_memory_region_info__bindgen_ty_1__bindgen_ty_1',
-    'drm_i915_query_memory_regions',
-  ]
-  i915_extra_args = ['--flexarray-dst']
-  foreach t : i915_zerocopy_types
-    i915_extra_args += ['--with-derive-custom', t + '=zerocopy::FromBytes,zerocopy::Immutable,zerocopy::KnownLayout']
-  endforeach
-
   xe_zerocopy_types = [
+    'drm_xe_gt',
     'drm_xe_mem_region',
     'drm_xe_query_mem_regions',
     'drm_xe_query_config',
@@ -37,10 +26,10 @@ if host_machine.system() == 'linux' or host_machine.system() == 'android'
   bindgen_configs = [
     ['drm',     drm_h,        ['DRM_.+', 'drm_.+'],               ['drm_.+'],         []],
     ['amdgpu',  amdgpu_drm_h, ['DRM_AMDGPU_.+', 'AMDGPU_.+'],     ['drm_amdgpu_.+'],  []],
-    ['msm',     msm_drm_h,    ['DRM_MSM_.+', 'MSM_.+'],           ['drm_msm_.+'],     []],
     ['virtgpu', virtgpu_drm_h,['DRM_VIRTGPU_.+', 'VIRTGPU_.+'],   ['drm_virtgpu_.+'], []],
-    ['i915',    i915_drm_h,   ['DRM_I915_.+', 'I915_.+'],         ['drm_i915_.+'],    i915_extra_args],
-    ['xe',      xe_drm_h,     ['DRM_XE_.+', 'XE_.+'],             ['drm_xe_.+'],      xe_extra_args]
+    ['xe',      xe_drm_h,     ['DRM_XE_.+', 'XE_.+'],             ['drm_xe_.+'],      xe_extra_args],
+    ['panthor', panthor_drm_h,['DRM_PANTHOR_.+', 'PANTHOR_.+'],   ['drm_panthor_.+'], []],
+    ['kgsl',    msm_kgsl_h,   ['KGSL_.+', 'IOCTL_KGSL_.+'],       ['kgsl_.+'],        []]
   ]
 
   foreach config : bindgen_configs
@@ -56,13 +45,13 @@ if host_machine.system() == 'linux' or host_machine.system() == 'android'
 
     if config[4].length() > 0
       bindgen_args += config[4]
-      dep_zerocopy = dependency('zerocopy',
+      dep_zerocopy_bindgen = dependency('zerocopy',
         version: '>= 0.8.13',
         fallback: ['zerocopy-0.8-rs', 'dep_zerocopy'],
         required: true,
       )
     else
-      dep_zerocopy = null_dep
+      dep_zerocopy_bindgen = null_dep
     endif
 
     foreach var_pattern : config[2]
@@ -75,26 +64,27 @@ if host_machine.system() == 'linux' or host_machine.system() == 'android'
 
     generated_rs = rust.bindgen(
       input : header,
-      output : 'magma_gpu_magma_' + name + '_bindgen.rs',
+      output : 'magma_gpu_' + name + '_bindgen.rs',
       include_directories : [inc_include],
       args : bindgen_args,
-      dependencies: [dep_zerocopy],
+      c_args : ['-D__user='],
+      dependencies: [dep_zerocopy_bindgen],
     )
 
     magma_generated_libs += static_library(
-      'magma_gpu_magma_' + name + '_bindgen',
+      'magma_gpu_' + name + '_bindgen',
       generated_rs,
       gnu_symbol_visibility : 'hidden',
       rust_abi : 'rust',
-      dependencies: [dep_zerocopy],
-    )
-
-    dep_libc_rs = dependency('rust-libc',
-      version: '>= 0.2.185',
-      fallback: ['libc-0.2-rs', 'dep_libc'],
-      required: true,
+      dependencies: [dep_zerocopy_bindgen],
     )
   endforeach
+
+  dep_libc_rs = dependency('rust-libc',
+    version: '>= 0.2.185',
+    fallback: ['libc-0.2-rs', 'dep_libc'],
+    required: true,
+  )
 elif host_machine.system() == 'windows'
   dep_windows_sys = dependency('windows-sys-rs',
     version: '>= 0.61.1',
@@ -103,15 +93,10 @@ elif host_machine.system() == 'windows'
   )
 endif
 
-magma_args = []
-magma_args += ['--cfg', 'avoid_cargo']
-
-libmesa_magma = static_library(
-  'magma_gpu_magma',
-  'lib.rs',
-  gnu_symbol_visibility : 'hidden',
-  rust_abi : 'rust',
-  rust_args: magma_args,
-  link_with: [magma_generated_libs, libmagma_gpu_rs],
-  dependencies: [dep_magma_gpu_rs, dep_windows_sys, dep_libc_rs]
+dep_bitflags = dependency('bitflags',
+  version: '>= 2.4',
+  fallback: ['bitflags-2-rs', 'dep_bitflags'],
+  required: true,
 )
+
+dep_magma_extra = [dep_windows_sys, dep_libc_rs, dep_bitflags]

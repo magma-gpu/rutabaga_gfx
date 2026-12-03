@@ -13,7 +13,7 @@ broccolini_exe = executable(
   'broccolini',
   'src/main.rs',
   dependencies: dep_broccolini,
-  link_with: [librutabaga_gfx, libmagma_gpu_rs],
+  link_with: [librutabaga_gfx],
   rust_args: dep_link_args,
   install: true,
 )

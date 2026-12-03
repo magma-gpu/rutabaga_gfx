@@ -1,13 +1,14 @@
-// Copyright 2025 Google
+// Copyright 2026 The Magma GPU Project
 // SPDX-License-Identifier: MIT
 
 // Taken from gfxstrand@'s WDDM branch, which seems reversed engineered.
 //
 // https://gitlab.freedesktop.org/gfxstrand/mesa/-/tree/radv/wddm2?ref_type=heads
 
-use crate::magma_defines::MagmaCreateBufferInfo;
-use crate::magma_defines::MagmaMemoryProperties;
-use crate::sys::windows::VendorPrivateData;
+use crate::magma::defines::MagmaCacheMode;
+use crate::magma::defines::MagmaCreateBufferInfo;
+use crate::magma::defines::MagmaHeap;
+use crate::magma::sys::windows::VendorPrivateData;
 
 static AMD_CREATE_ALLOC_PDATA: [u32; 15] = [
     0x00000000, 0x00000000, 0x00000080, 0x00000420, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
@@ -53,10 +54,14 @@ impl VendorPrivateData for Amd {
     fn allocationinfo2_pdata(
         &self,
         create_info: &MagmaCreateBufferInfo,
-        mem_props: &MagmaMemoryProperties,
+        resolved_heaps: u32,
+        mem_heaps: &[MagmaHeap],
     ) -> Vec<u32> {
         let mut alloc_pdata = AMD_ALLOC_PDATA;
-        let memory_type = mem_props.get_memory_type(create_info.memory_type_idx);
+        let is_device_local = mem_heaps
+            .iter()
+            .enumerate()
+            .any(|(i, h)| (resolved_heaps & (1u32 << i)) != 0 && h.is_device_local());
 
         // FIXME: gpu_info.pte_fragment_size, alignment
         // Need GPU topology crate
@@ -78,7 +83,7 @@ impl VendorPrivateData for Amd {
         // Some sort of flags field
         alloc_pdata[20] = 0x00002000;
 
-        if memory_type.is_coherent() {
+        if create_info.cache_mode.is_coherent() {
             alloc_pdata[20] |= 0xa0000000;
             alloc_pdata[41] |= 0x00080000;
         } else {
@@ -86,11 +91,11 @@ impl VendorPrivateData for Amd {
         }
 
         // Write-back cached
-        if memory_type.is_device_local() {
+        if is_device_local {
             alloc_pdata[20] |= 0x00000005;
             alloc_pdata[24] = 0x00030101;
             alloc_pdata[25] = 0x00000001;
-        } else if memory_type.is_coherent() && !memory_type.is_cached() {
+        } else if create_info.cache_mode == MagmaCacheMode::WriteCombining {
             // RADEON_FLAG_GTT_WC
             alloc_pdata[20] |= 0x00000004;
             alloc_pdata[24] = 3;

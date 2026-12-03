@@ -3,7 +3,7 @@
 kumquat/server/target/
 ffi/target/
 magma-gpu/target/
-magma-gpu/magma/target/
+magma-gpu/ffi/magma_ffi/target/
 Cargo.lock
 subprojects/*
 !subprojects/*.wrap

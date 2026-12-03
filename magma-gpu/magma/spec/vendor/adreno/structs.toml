@@ -1,0 +1,17 @@
+# Copyright 2026 The Magma GPU Project
+# SPDX-License-Identifier: MIT
+
+[[structs]]
+name = 'MagmaAdrenoDeviceInfo'
+aspects = [ "common" ]
+members = [
+    { name = "chip_id", type = "u64" },
+    { name = "gmem_size", type = "u64" },
+    { name = "gmem_base", type = "u64" },
+    { name = "gpu_id", type = "u32" },
+    { name = "highest_bank_bit", type = "u32" },
+    { name = "ubwc_swizzle", type = "u32" },
+    { name = "macrotile_mode", type = "u32" },
+    { name = "raytracing", type = "u32" },
+    { name = "flags", type = "u32" },
+]
