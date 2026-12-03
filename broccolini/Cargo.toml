@@ -22,7 +22,7 @@ path = "src/main.rs"
 [dependencies]
 cfg-if = "1.0.0"
 clap = { version = "4.1.8", features = ["derive"] }
-magma-gpu = { path = "../third_party/mesa3d/src/virtio/magma-gpu-rs", version = "0.1.91" }
+magma-gpu = { path = "../magma-gpu", version = "0.1.91" }
 remain = "0.2"
 rutabaga_gfx = { path = "../", version = "0.1.90" }
 thiserror = "1.0.23"
