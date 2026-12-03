@@ -14,6 +14,7 @@ path = "src/main.rs"
 
 [features]
 gfxstream = ["rutabaga_gfx/gfxstream"]
+magma = ["rutabaga_gfx/magma", "magma-gpu/magma"]
 
 [dependencies]
 magma-gpu = { path = "../../magma-gpu", version = "0.1.91" }

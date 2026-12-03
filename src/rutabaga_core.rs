@@ -24,6 +24,7 @@ use crate::cross_domain::CrossDomain;
 #[cfg(feature = "gfxstream")]
 use crate::gfxstream::Gfxstream;
 use crate::handle::RutabagaHandle;
+#[cfg(feature = "magma")]
 use crate::magma::MagmaVirtioGpu;
 #[allow(unused_imports)]
 use crate::remote::RemoteComponent;
@@ -411,6 +412,7 @@ fn calculate_component(component_mask: u8) -> RutabagaResult<RutabagaComponentTy
         2 => Ok(RutabagaComponentType::VirglRenderer),
         3 => Ok(RutabagaComponentType::Gfxstream),
         4 => Ok(RutabagaComponentType::CrossDomain),
+        5 => Ok(RutabagaComponentType::Magma),
         _ => Err(RutabagaError::InvalidComponent),
     }
 }
@@ -1387,6 +1389,10 @@ impl RutabagaBuilder {
                 self.default_component = RutabagaComponentType::Gfxstream;
             } else if supports_virglrenderer {
                 self.default_component = RutabagaComponentType::VirglRenderer;
+            } else if capset_enabled(RUTABAGA_CAPSET_CROSS_DOMAIN) {
+                self.default_component = RutabagaComponentType::CrossDomain;
+            } else if capset_enabled(RUTABAGA_CAPSET_MAGMA) {
+                self.default_component = RutabagaComponentType::Magma;
             } else {
                 self.default_component = RutabagaComponentType::CrossDomain;
             }
@@ -1411,6 +1417,10 @@ impl RutabagaBuilder {
         }
         #[cfg(not(feature = "gfxstream"))]
         if self.default_component == RutabagaComponentType::Gfxstream {
+            return Err(RutabagaError::InvalidRutabagaBuild);
+        }
+        #[cfg(not(feature = "magma"))]
+        if self.default_component == RutabagaComponentType::Magma {
             return Err(RutabagaError::InvalidRutabagaBuild);
         }
 
@@ -1503,6 +1513,7 @@ impl RutabagaBuilder {
                 push_capset(RUTABAGA_CAPSET_GFXSTREAM_COMPOSER);
             }
 
+            #[cfg(feature = "magma")]
             if local_capset_enabled(RUTABAGA_CAPSET_MAGMA) {
                 let magma = MagmaVirtioGpu::init(self.fence_handler.clone())?;
                 rutabaga_components.insert(RutabagaComponentType::Magma, magma);
