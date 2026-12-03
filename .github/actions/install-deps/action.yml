@@ -15,6 +15,7 @@ runs:
           libdrm-dev \
           libepoxy-dev \
           libgbm-dev \
+          libgtest-dev
       shell: bash
     - name: Set up Python
       uses: actions/setup-python@v6

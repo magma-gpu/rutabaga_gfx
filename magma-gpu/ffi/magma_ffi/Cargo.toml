@@ -1,0 +1,18 @@
+[package]
+name = "magma-ffi"
+version = "0.1.90"
+authors = ["Magma GPU project"]
+edition = "2021"
+description = "C FFI interface to magma-gpu"
+license = "MIT"
+repository = "https://github.com/magma-gpu/rutabaga_gfx"
+
+[lib]
+name = "magma_ffi"
+path = "src/lib.rs"
+crate-type = ["cdylib", "staticlib"]
+
+[dependencies]
+libc = "0.2.168"
+log = "0.4.22"
+magma-gpu = { path = "../..", version = "0.1.90", features = ["magma"] }
