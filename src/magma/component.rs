@@ -1,42 +1,155 @@
-// Copyright 2025 The ChromiumOS Authors
-// Use of this source code is governed by a BSD-style license that can be
-// found in the LICENSE file.
+// Copyright 2026 The Magma GPU Project
+// SPDX-License-Identifier: MIT
+
+use std::sync::Arc;
+
+use magma_gpu::magma::encoder::Encoder;
+use magma_gpu::magma::enumerate_devices;
+use magma_gpu::magma::protocol::*;
+use magma_gpu::magma::MagmaVendorQueryValue;
+use magma_gpu::magma::PhysicalDevice;
+use magma_gpu::util::Error as MagmaGpuError;
 
 use crate::magma::context::MagmaVirtioGpuContext;
+use crate::magma::sync_thread::MagmaVirtioGpuSyncThread;
+use crate::magma::thread::MagmaVirtioGpuThreadPool;
 use crate::rutabaga_core::RutabagaComponent;
 use crate::rutabaga_core::RutabagaContext;
 use crate::rutabaga_utils::RutabagaFenceHandler;
 use crate::rutabaga_utils::RutabagaResult;
 
 pub struct MagmaVirtioGpu {
+    caps_bytes: Vec<u8>,
+    physical_devices: Vec<PhysicalDevice>,
     _fence_handler: RutabagaFenceHandler,
+    pool: Arc<MagmaVirtioGpuThreadPool>,
+    sync_thread: Arc<MagmaVirtioGpuSyncThread>,
 }
+
+fn encode_capabilities(
+    caps: &MagmaVirtCapabilities,
+    devices: &[PhysicalDevice],
+) -> Result<Vec<u8>, MagmaGpuError> {
+    let mut encoder = Encoder::new(Vec::new());
+    let mut caps = *caps;
+    caps.header.stype = MAGMA_STRUCTURE_TYPE_VIRT_CAPABILITIES;
+    caps.header.size = std::mem::size_of::<MagmaVirtCapabilities>() as u32;
+    encoder.encode_virt_capabilities(&caps)?;
+    for dev in devices {
+        let mut info = *dev.info();
+        info.header.stype = MAGMA_STRUCTURE_TYPE_PHYSICAL_DEVICE_INFO;
+        info.header.size = std::mem::size_of::<MagmaPhysicalDeviceInfo>() as u32;
+        encoder.encode_physical_device_info(&info)?;
+        if let Ok(mem_heaps) = dev.get_memory_heaps() {
+            for mh in &mem_heaps {
+                let ext_mh = MagmaPhysicalDeviceMemoryHeap {
+                    header: MagmaStructureTypeHeader {
+                        stype: MAGMA_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_HEAP,
+                        size: std::mem::size_of::<MagmaPhysicalDeviceMemoryHeap>() as u32,
+                        p_next: 0,
+                    },
+                    heap_size: mh.heap_size,
+                    heap_flags: mh.heap_flags,
+                    supported_cache_modes: mh.supported_cache_modes,
+                    supported_flags: mh.supported_flags,
+                    _padding: 0,
+                };
+                encoder.encode_physical_device_memory_heap(&ext_mh)?;
+            }
+        }
+        if let Ok(as_props) = dev.get_address_space_properties() {
+            encoder.encode_address_space_properties(&as_props)?;
+        }
+        if let Ok(ts_props) = dev.get_timestamp_properties() {
+            encoder.encode_timestamp_properties(&ts_props)?;
+        }
+        if let Ok(sync_props) = dev.get_sync_properties() {
+            encoder.encode_sync_properties(&sync_props)?;
+        }
+        for (query_id, val) in dev.export_vendor_queries() {
+            let entry = match val {
+                MagmaVendorQueryValue::Simple(result) => MagmaVirtVendorQuery {
+                    header: MagmaStructureTypeHeader {
+                        stype: MAGMA_STRUCTURE_TYPE_VIRT_VENDOR_QUERY,
+                        size: std::mem::size_of::<MagmaVirtVendorQueryHeader>() as u32,
+                        p_next: 0,
+                    },
+                    query_id,
+                    result,
+                    is_buffer: 0,
+                    data_size: 0,
+                    data: Vec::new(),
+                },
+                MagmaVendorQueryValue::Buffer(data) => MagmaVirtVendorQuery {
+                    header: MagmaStructureTypeHeader {
+                        stype: MAGMA_STRUCTURE_TYPE_VIRT_VENDOR_QUERY,
+                        size: (std::mem::size_of::<MagmaVirtVendorQueryHeader>() + data.len())
+                            as u32,
+                        p_next: 0,
+                    },
+                    query_id,
+                    result: 0,
+                    is_buffer: 1,
+                    data_size: data.len() as u32,
+                    data,
+                },
+            };
+            encoder.encode_virt_vendor_query(&entry)?;
+        }
+    }
+    Ok(encoder.into_inner())
+}
+
+pub const RING_BUFFER_SIZE: u64 = 65536;
 
 impl MagmaVirtioGpu {
     /// Initializes the magma component.
-    pub fn init(
-        _fence_handler: RutabagaFenceHandler,
-    ) -> RutabagaResult<Box<dyn RutabagaComponent>> {
-        Ok(Box::new(MagmaVirtioGpu { _fence_handler }))
+    pub fn init(fence_handler: RutabagaFenceHandler) -> RutabagaResult<Box<dyn RutabagaComponent>> {
+        let physical_devices = enumerate_devices(None).map_err(|_| MagmaGpuError::Unsupported)?;
+        let caps = MagmaVirtCapabilities {
+            capset_version: 1,
+            num_physical_devices: physical_devices.len() as u32,
+            ring_buffer_len: RING_BUFFER_SIZE,
+            ..Default::default()
+        };
+
+        let caps_bytes = encode_capabilities(&caps, &physical_devices)?;
+
+        let pool = MagmaVirtioGpuThreadPool::new();
+        let sync_thread = Arc::new(MagmaVirtioGpuSyncThread::new(fence_handler.clone())?);
+
+        Ok(Box::new(MagmaVirtioGpu {
+            caps_bytes,
+            physical_devices,
+            _fence_handler: fence_handler,
+            pool,
+            sync_thread,
+        }))
     }
 }
 
 impl RutabagaComponent for MagmaVirtioGpu {
     fn get_capset_info(&self, _capset_id: u32) -> (u32, u32) {
-        (0u32, 0u32)
+        (1u32, self.caps_bytes.len() as u32)
     }
 
     fn get_capset(&self, _capset_id: u32, _version: u32) -> Vec<u8> {
-        Vec::new()
+        self.caps_bytes.clone()
     }
 
     fn create_context(
         &self,
         _ctx_id: u32,
         _context_init: u32,
-        _context_name: Option<&str>,
-        _fence_handler: RutabagaFenceHandler,
+        context_name: Option<&str>,
+        fence_handler: RutabagaFenceHandler,
     ) -> RutabagaResult<Box<dyn RutabagaContext>> {
-        Ok(Box::new(MagmaVirtioGpuContext::new(_fence_handler)))
+        Ok(Box::new(MagmaVirtioGpuContext::new(
+            context_name,
+            fence_handler,
+            self.physical_devices.clone(),
+            self.pool.clone(),
+            self.sync_thread.clone(),
+        )))
     }
 }
