@@ -15,7 +15,6 @@ kumquat_exe = executable(
   dependencies: dep_kumquat,
   link_with: [
     librutabaga_gfx,
-    libmagma_gpu_rs,
   ],
   rust_args: dep_link_args,
   install: true,

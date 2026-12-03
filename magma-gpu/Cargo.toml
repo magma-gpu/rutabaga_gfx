@@ -5,12 +5,18 @@ authors = ["Magma GPU project"]
 edition = "2021"
 description = "An experimental crate to enable microkernel-gpu"
 license = "MIT"
+repository = "https://github.com/magma-gpu/rutabaga_gfx"
+build = "build.rs"
 
 [lib]
 name = "magma_gpu"
 path = "lib/lib.rs"
 
+[features]
+magma = ["dep:bitflags", "dep:windows-sys", "zerocopy/alloc"]
+
 [dependencies]
+bitflags = { version = "2.4", optional = true }
 cfg-if = "1.0.0"
 libc = "0.2.116"
 remain = "0.2"
@@ -25,3 +31,16 @@ rustix = { version = "1.0.7", features = ["event", "fs", "mm", "net", "param", "
 [target.'cfg(target_vendor = "apple")'.dependencies]
 mach2 = "0.7.0"
 rustix = { version = "1.0.7", features = ["event", "fs", "mm", "net", "param", "pipe", "shm"] }
+
+[target.'cfg(windows)'.dependencies.windows-sys]
+version = "0.61.1"
+optional = true
+features = [
+    "Win32_Foundation",
+    "Wdk_Graphics_Direct3D"
+]
+
+[build-dependencies.bindgen]
+version = "0.70"
+features = ["runtime"]
+default-features = false

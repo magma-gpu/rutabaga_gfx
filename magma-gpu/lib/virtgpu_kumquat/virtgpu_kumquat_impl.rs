@@ -5,6 +5,7 @@ use std::cmp::min;
 use std::collections::BTreeMap as Map;
 use std::path::PathBuf;
 use std::slice::from_raw_parts_mut;
+use std::time::Duration;
 
 use crate::protocols::ipc::Message;
 use crate::protocols::ipc::Stream;
@@ -23,8 +24,12 @@ use crate::util::Result;
 use crate::util::SharedMemory;
 use crate::util::Tube;
 use crate::util::TubeType;
+use crate::util::WaitContext;
+use crate::util::WaitTimeout;
 use crate::util::Writer;
 use crate::util::MAGMA_GPU_HANDLE_TYPE_MEM_OPAQUE_FD;
+use crate::util::MAGMA_GPU_HANDLE_TYPE_SIGNAL_EVENT_FD;
+use crate::util::MAGMA_GPU_HANDLE_TYPE_SIGNAL_SYNC_FD;
 use crate::util::MAGMA_MAP_ACCESS_RW;
 use crate::util::MAGMA_MAP_CACHE_CACHED;
 
@@ -62,6 +67,18 @@ impl VirtGpuResource {
     }
 }
 
+pub struct VirtGpuKumquatSyncObj {
+    pub _sync_handle: u32,
+    pub fence: Option<Handle>,
+    pub signaled: bool,
+}
+
+pub enum SyncObjWaitTarget {
+    Signaled,
+    Fence(Handle),
+    Unsignaled,
+}
+
 pub struct VirtGpuKumquat {
     context_id: u32,
     id_allocator: u32,
@@ -69,6 +86,7 @@ pub struct VirtGpuKumquat {
     stream: Stream<KumquatGpuProtocol>,
     capsets: Map<u32, Vec<u8>>,
     resources: Map<u32, VirtGpuResource>,
+    syncobjs: Map<u32, VirtGpuKumquatSyncObj>,
 }
 
 impl VirtGpuKumquat {
@@ -131,6 +149,7 @@ impl VirtGpuKumquat {
             stream,
             capsets,
             resources: Default::default(),
+            syncobjs: Default::default(),
         })
     }
 
@@ -146,10 +165,18 @@ impl VirtGpuKumquat {
             VIRTGPU_KUMQUAT_PARAM_SUPPORTED_CAPSET_IDS => self.capset_mask,
             VIRTGPU_KUMQUAT_PARAM_EXPLICIT_DEBUG_NAME => 0,
             VIRTGPU_KUMQUAT_PARAM_FENCE_PASSING => 1,
+            VIRTGPU_KUMQUAT_PARAM_CREATE_GUEST_HANDLE => 0,
             _ => return Err(Error::Unsupported),
         };
 
         Ok(())
+    }
+
+    pub fn get_capset_size(&self, capset_id: u32) -> Result<usize> {
+        self.capsets
+            .get(&capset_id)
+            .map(|caps| caps.len())
+            .ok_or(Error::Unsupported)
     }
 
     pub fn get_caps(&self, capset_id: u32, slice: &mut [u8]) -> Result<()> {
@@ -399,15 +426,14 @@ impl VirtGpuKumquat {
         Ok(())
     }
 
-    pub fn submit_command(
+    pub fn submit_command_handle(
         &mut self,
         flags: u32,
         bo_handles: &[u32],
         cmd: &[u8],
         ring_idx: u32,
         in_fences: &[u64],
-        raw_descriptor: &mut RawDescriptor,
-    ) -> Result<()> {
+    ) -> Result<Option<Handle>> {
         let mut fence_opt: Option<Handle> = None;
         let mut data: Vec<u8> = vec![0; cmd.len()];
         let mut host_flags = 0;
@@ -460,9 +486,7 @@ impl VirtGpuKumquat {
             let mut protocols = self.stream.read()?;
             let fence = match protocols.remove(0) {
                 KumquatGpuProtocol::RespCmdSubmit3d(_fence_id, handle) => handle,
-                _ => {
-                    return Err(Error::Unsupported);
-                }
+                _ => return Err(Error::Unsupported),
             };
 
             match bo_handles.first() {
@@ -477,13 +501,25 @@ impl VirtGpuKumquat {
                 .write(Message::CmdWithData(submit_command, &data))?;
         }
 
+        Ok(fence_opt)
+    }
+
+    pub fn submit_command(
+        &mut self,
+        flags: u32,
+        bo_handles: &[u32],
+        cmd: &[u8],
+        ring_idx: u32,
+        in_fences: &[u64],
+        raw_descriptor: &mut RawDescriptor,
+    ) -> Result<()> {
+        let fence_opt = self.submit_command_handle(flags, bo_handles, cmd, ring_idx, in_fences)?;
         if flags & VIRTGPU_KUMQUAT_EXECBUF_FENCE_FD_OUT != 0 {
             *raw_descriptor = fence_opt
                 .ok_or(Error::WithContext("no fence found"))?
                 .os_handle
                 .into_raw_descriptor();
         }
-
         Ok(())
     }
 
@@ -621,12 +657,134 @@ impl VirtGpuKumquat {
             _ => Err(Error::Unsupported),
         }
     }
+
+    pub fn syncobj_create(&mut self) -> Result<u32> {
+        let sync_handle = self.allocate_id();
+        self.syncobjs.insert(
+            sync_handle,
+            VirtGpuKumquatSyncObj {
+                _sync_handle: sync_handle,
+                fence: None,
+                signaled: false,
+            },
+        );
+        Ok(sync_handle)
+    }
+
+    pub fn syncobj_destroy(&mut self, sync_handle: u32) -> Result<()> {
+        self.syncobjs.remove(&sync_handle);
+        Ok(())
+    }
+
+    pub fn syncobj_export(&mut self, sync_handle: u32) -> Result<Handle> {
+        let syncobj = self
+            .syncobjs
+            .get_mut(&sync_handle)
+            .ok_or(Error::Unsupported)?;
+        let handle = syncobj.fence.as_ref().ok_or(Error::Unsupported)?;
+        let clone = handle.try_clone()?;
+        Ok(clone)
+    }
+
+    pub fn syncobj_import(&mut self, sync_handle: u32, handle: Handle) -> Result<()> {
+        let syncobj = self
+            .syncobjs
+            .get_mut(&sync_handle)
+            .ok_or(Error::Unsupported)?;
+        syncobj.fence = Some(handle);
+        syncobj.signaled = false;
+        Ok(())
+    }
+
+    pub fn syncobj_signal(&mut self, sync_handle: u32) -> Result<()> {
+        let syncobj = self
+            .syncobjs
+            .get_mut(&sync_handle)
+            .ok_or(Error::Unsupported)?;
+        syncobj.fence = None;
+        syncobj.signaled = true;
+        Ok(())
+    }
+
+    pub fn syncobj_reset(&mut self, sync_handle: u32) -> Result<()> {
+        let syncobj = self
+            .syncobjs
+            .get_mut(&sync_handle)
+            .ok_or(Error::Unsupported)?;
+        syncobj.fence = None;
+        syncobj.signaled = false;
+        Ok(())
+    }
+
+    pub fn syncobj_prepare_wait(&self, sync_handles: &[u32]) -> Result<Vec<SyncObjWaitTarget>> {
+        let mut targets = Vec::with_capacity(sync_handles.len());
+        for &handle in sync_handles {
+            let syncobj = self.syncobjs.get(&handle).ok_or(Error::Unsupported)?;
+            if syncobj.signaled {
+                targets.push(SyncObjWaitTarget::Signaled);
+            } else if let Some(ref fence) = syncobj.fence {
+                targets.push(SyncObjWaitTarget::Fence(fence.try_clone()?));
+            } else {
+                targets.push(SyncObjWaitTarget::Unsignaled);
+            }
+        }
+        Ok(targets)
+    }
+
+    pub fn syncobj_mark_signaled(&mut self, sync_handle: u32) {
+        if let Some(syncobj) = self.syncobjs.get_mut(&sync_handle) {
+            syncobj.signaled = true;
+        }
+    }
+
+    pub fn syncobj_wait(&mut self, sync_handle: u32, rel_timeout_ns: u64) -> Result<()> {
+        let syncobj = self
+            .syncobjs
+            .get_mut(&sync_handle)
+            .ok_or(Error::Unsupported)?;
+
+        if syncobj.signaled {
+            return Ok(());
+        }
+
+        if let Some(ref handle) = syncobj.fence {
+            if handle.handle_type == MAGMA_GPU_HANDLE_TYPE_SIGNAL_EVENT_FD {
+                let waiter: EventWaiter = handle.try_clone()?.try_into()?;
+                waiter.wait()?;
+                syncobj.signaled = true;
+                return Ok(());
+            }
+            if handle.handle_type == MAGMA_GPU_HANDLE_TYPE_SIGNAL_SYNC_FD {
+                let timeout = if rel_timeout_ns == 0 {
+                    WaitTimeout::Finite(Duration::ZERO)
+                } else if rel_timeout_ns == u64::MAX {
+                    WaitTimeout::NoTimeout
+                } else {
+                    WaitTimeout::Finite(Duration::from_nanos(rel_timeout_ns))
+                };
+                let wait_ctx = WaitContext::new()?;
+                wait_ctx.add(sync_handle as u64, &handle.os_handle)?;
+                let events = wait_ctx.wait(timeout)?;
+                if events.is_empty() || events.iter().all(|e| !e.readable) {
+                    return Err(Error::WithContext("timed out"));
+                }
+                syncobj.signaled = true;
+                return Ok(());
+            }
+        }
+
+        if rel_timeout_ns != 0 {
+            return Err(Error::Unsupported);
+        }
+
+        Err(Error::WithContext("timed out"))
+    }
 }
 
 impl Drop for VirtGpuKumquat {
     fn drop(&mut self) {
         if self.context_id != 0 {
-            for (_, resource) in self.resources.iter() {
+            for resource in self.resources.values() {
                 let detach_resource = kumquat_gpu_protocol_ctx_resource {
                     hdr: kumquat_gpu_protocol_ctrl_hdr {
                         type_: KUMQUAT_GPU_PROTOCOL_CTX_DETACH_RESOURCE,

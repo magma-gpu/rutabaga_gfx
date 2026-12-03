@@ -1,0 +1,10 @@
+# Copyright 2026 The Magma GPU Project
+# SPDX-License-Identifier: MIT
+#
+# ARM Mali vendor-specific Magma query IDs.
+# Query IDs are vendor-namespaced as ((MAGMA_VENDOR_ID_ARM << 32) | local_id).
+
+[[constants]]
+name = "MAGMA_ARM_QUERY_DEVICE_INFO"
+type = "u64"
+value = 0x000013B500000001

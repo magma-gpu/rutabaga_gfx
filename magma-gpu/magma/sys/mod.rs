@@ -1,4 +1,4 @@
-// Copyright 2025 Google
+// Copyright 2026 The Magma GPU Project
 // SPDX-License-Identifier: MIT
 
 #[cfg(any(target_os = "android", target_os = "linux"))]

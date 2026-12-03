@@ -3,7 +3,7 @@
 
 project(
   'magma-gpu',
-  'rust',
+  ['rust', 'c'],
   version : '0.1.91',
   license : 'MIT',
   meson_version : '>= 1.7.0',
@@ -12,6 +12,15 @@ project(
     'build.rust_std=2021',
   ],
 )
+
+rust = import('rust')
+null_dep = dependency('', required : false)
+with_magma = get_option('magma')
+
+if with_magma
+  subdir('magma/headers')
+  subdir('magma')
+endif
 
 subdir('lib')
 

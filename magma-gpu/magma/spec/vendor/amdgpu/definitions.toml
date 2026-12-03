@@ -1,0 +1,10 @@
+# Copyright 2026 The Magma GPU Project
+# SPDX-License-Identifier: MIT
+#
+# AMDGPU vendor-specific Magma query IDs.
+# Query IDs are vendor-namespaced as ((MAGMA_VENDOR_ID_AMD << 32) | local_id).
+
+[[constants]]
+name = "MAGMA_AMDGPU_QUERY_DEVICE_INFO"
+type = "u64"
+value = 0x0000100200000001

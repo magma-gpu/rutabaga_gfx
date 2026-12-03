@@ -1,0 +1,16 @@
+# Copyright 2026 The Magma GPU Project
+# SPDX-License-Identifier: MIT
+
+[[structs]]
+name = 'MagmaIntelDeviceInfo'
+aspects = [ "common" ]
+members = [
+    { name = "l3_banks", type = "u32" },
+    { name = "geo_dss_num_bytes", type = "u32" },
+    { name = "geo_dss_mask", type = "u64" },
+    { name = "eu_per_dss_mask", type = "u64" },
+    { name = "ip_ver_major", type = "u32" },
+    { name = "ip_ver_minor", type = "u32" },
+    { name = "ip_ver_rev", type = "u32" },
+    { name = "config_flags", type = "MagmaIntelConfigFlag" },
+]

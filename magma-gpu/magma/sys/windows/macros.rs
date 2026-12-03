@@ -1,4 +1,4 @@
-// Copyright 2025 Google
+// Copyright 2026 The Magma GPU Project
 // SPDX-License-Identifier: MIT
 
 #[macro_export]
@@ -8,7 +8,7 @@ macro_rules! check_ntstatus {
             windows_sys::Win32::Foundation::STATUS_SUCCESS => Ok(()),
             e => {
                 let error = rustix::io::Errno::from_raw_os_error(e);
-                Err(magma_gpu::util::Error::RustixError(error))
+                Err($crate::util::Error::RustixError(error))
             }
         }
     }};

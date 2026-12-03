@@ -1,0 +1,29 @@
+# Copyright 2026 The Magma GPU Project
+# SPDX-License-Identifier: MIT
+
+[[structs]]
+name = 'MagmaArmDeviceInfo'
+aspects = [ "common" ]
+members = [
+    { name = "shader_present", type = "u64" },
+    { name = "tiler_present", type = "u64" },
+    { name = "l2_present", type = "u64" },
+    { name = "gpu_id", type = "u32" },
+    { name = "gpu_rev", type = "u32" },
+    { name = "csf_id", type = "u32" },
+    { name = "l2_features", type = "u32" },
+    { name = "tiler_features", type = "u32" },
+    { name = "mem_features", type = "u32" },
+    { name = "mmu_features", type = "u32" },
+    { name = "thread_features", type = "u32" },
+    { name = "max_threads", type = "u32" },
+    { name = "thread_max_workgroup_size", type = "u32" },
+    { name = "thread_max_barrier_size", type = "u32" },
+    { name = "coherency_features", type = "u32" },
+    { name = "selected_coherency", type = "u32" },
+    { name = "as_present", type = "u32" },
+    { name = "csg_slot_count", type = "u32" },
+    { name = "cs_slot_count", type = "u32" },
+    { name = "cs_reg_count", type = "u32" },
+    { name = "scoreboard_slot_count", type = "u32" },
+]
