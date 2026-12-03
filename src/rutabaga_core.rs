@@ -921,12 +921,13 @@ impl Rutabaga {
         }
 
         let component_type = calculate_component(resource.component_mask)?;
-        if component_type == RutabagaComponentType::CrossDomain {
+        if component_type.is_internal() {
             let handle_opt = resource.handle.take();
             match handle_opt {
                 Some(handle) => {
                     if let Some(mesa_handle) = handle.as_mesa_handle() {
-                        if mesa_handle.handle_type != MAGMA_GPU_HANDLE_TYPE_MEM_SHM
+                        if component_type == RutabagaComponentType::CrossDomain
+                            && mesa_handle.handle_type != MAGMA_GPU_HANDLE_TYPE_MEM_SHM
                             && mesa_handle.handle_type != MAGMA_GPU_HANDLE_TYPE_MEM_DMABUF
                         {
                             return Err(MagmaGpuError::WithContext(
@@ -934,7 +935,6 @@ impl Rutabaga {
                             )
                             .into());
                         }
-
                         let clone = mesa_handle.try_clone()?;
                         let resource_size: usize = resource
                             .size
@@ -985,7 +985,7 @@ impl Rutabaga {
             }
             return Ok(());
         }
-        if resource.mapping.is_some() {
+        if component_type == RutabagaComponentType::Magma || resource.mapping.is_some() {
             resource.mapping = None;
             return Ok(());
         }
