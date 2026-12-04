@@ -337,9 +337,16 @@ pub fn transfer_write_2d(
     let resource_bpp = 4;
     let mut src_slices = Vec::with_capacity(iovecs.len());
     for iovec in iovecs {
-        // SAFETY:
-        // Safe because Rutabaga users should have already checked the iovecs.
-        let slice = unsafe { std::slice::from_raw_parts(iovec.base as *mut u8, iovec.len) };
+        let slice = if iovec.len == 0 {
+            &[]
+        } else if iovec.base.is_null() || iovec.len > isize::MAX as usize {
+            return Err(RutabagaError::InvalidIovec);
+        } else {
+            // SAFETY:
+            // `iovec.base` is non-null and `0 < iovec.len <= isize::MAX` (checked above);
+            // Rutabaga users must ensure attached iovecs remain valid for reads.
+            unsafe { std::slice::from_raw_parts(iovec.base as *const u8, iovec.len) }
+        };
         src_slices.push(slice);
     }
 
@@ -397,9 +404,16 @@ pub fn transfer_read_2d(
 
         let mut src_slices = Vec::with_capacity(iovecs.len());
         for iovec in iovecs {
-            // SAFETY:
-            // Safe because Rutabaga users should have already checked the iovecs.
-            let slice = unsafe { std::slice::from_raw_parts(iovec.base as *mut u8, iovec.len) };
+            let slice = if iovec.len == 0 {
+                &[]
+            } else if iovec.base.is_null() || iovec.len > isize::MAX as usize {
+                return Err(RutabagaError::InvalidIovec);
+            } else {
+                // SAFETY:
+                // `iovec.base` is non-null and `0 < iovec.len <= isize::MAX` (checked above);
+                // Rutabaga users must ensure attached iovecs remain valid for reads.
+                unsafe { std::slice::from_raw_parts(iovec.base as *const u8, iovec.len) }
+            };
             src_slices.push(slice);
         }
 
