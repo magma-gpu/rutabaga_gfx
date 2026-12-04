@@ -81,20 +81,12 @@ fn launch_broccolini(
     renderer_features: &str,
 ) -> KumquatGpuResult<OwnedDescriptor> {
     let (child_tube, parent_fd) = Tube::pair()?;
-    let child_raw_fd = child_tube.as_borrowed_descriptor().as_raw_descriptor();
-
-    #[cfg(unix)]
-    // SAFETY: `child_raw_fd` is a valid open file descriptor owned by `child_tube`.
     // Clear FD_CLOEXEC so the descriptor is inherited across `Command::spawn`.
-    unsafe {
-        let fd = child_raw_fd as libc::c_int;
-        let flags = libc::fcntl(fd, libc::F_GETFD);
-        if flags < 0 || libc::fcntl(fd, libc::F_SETFD, flags & !libc::FD_CLOEXEC) < 0 {
-            return Err(KumquatGpuError::FailedToLaunchBroccolini(
-                std::io::Error::last_os_error(),
-            ));
-        }
-    }
+    child_tube
+        .as_borrowed_descriptor()
+        .set_cloexec(false)
+        .map_err(KumquatGpuError::FailedToLaunchBroccolini)?;
+    let child_raw_fd = child_tube.as_borrowed_descriptor().as_raw_descriptor();
 
     let mut cmd = Command::new(broccolini_path);
     cmd.arg("--socket-fd")
