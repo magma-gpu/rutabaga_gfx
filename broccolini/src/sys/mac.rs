@@ -13,7 +13,13 @@ pub struct WorkerProcess {
 }
 
 impl WorkerProcess {
-    pub fn new<F>(_f: F) -> BroccoliniResult<Self>
+    /// Forks a worker process and executes `f` in the child.
+    ///
+    /// # Safety
+    ///
+    /// The caller must ensure that the current process is single-threaded when calling this
+    /// function.
+    pub unsafe fn new<F>(_f: F) -> BroccoliniResult<Self>
     where
         F: FnOnce(Stream<BroccoliniProtocol>) -> BroccoliniResult<()>,
     {
