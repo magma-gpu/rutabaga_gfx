@@ -20,7 +20,13 @@ pub struct WorkerProcess {
 }
 
 impl WorkerProcess {
-    pub fn new<F>(f: F) -> BroccoliniResult<Self>
+    /// Forks a worker process and executes `f` in the child.
+    ///
+    /// # Safety
+    ///
+    /// The caller must ensure that the current process is single-threaded when calling this
+    /// function, as the child executes non-async-signal-safe Rust code after `fork()`.
+    pub unsafe fn new<F>(f: F) -> BroccoliniResult<Self>
     where
         F: FnOnce(Stream<BroccoliniProtocol>) -> BroccoliniResult<()>,
     {
@@ -38,7 +44,9 @@ impl WorkerProcess {
         let (child_tube, parent_fd) = Tube::pair()?;
         let parent_pid = std::process::id() as libc::pid_t;
 
-        // SAFETY: `fork()` is called from the single-threaded Zygote before initializing GPU drivers.
+        // SAFETY: By `WorkerProcess::new`'s `# Safety` contract, the calling process is
+        // single-threaded, so executing Rust code in the child after `fork()` cannot deadlock
+        // on locks held by other threads.
         let pid = unsafe { libc::fork() };
         if pid < 0 {
             return Err(BroccoliniError::FailedToForkWorker(

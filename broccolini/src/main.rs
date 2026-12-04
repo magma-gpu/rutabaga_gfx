@@ -19,8 +19,7 @@ use rutabaga_gfx::calculate_capset_mask;
 
 use crate::utils::BroccoliniError;
 use crate::utils::BroccoliniResult;
-use crate::zygote::probe_capsets_in_child;
-use crate::zygote::run_render_server_zygote_loop;
+use crate::zygote::Zygote;
 
 #[derive(Parser, Debug)]
 #[command(version = "0.1.90", about = None, long_about = None)]
@@ -46,17 +45,16 @@ fn main() -> BroccoliniResult<()> {
         return Err(BroccoliniError::InvalidContextTypes(args.context_types));
     }
 
-    let cached_capsets = probe_capsets_in_child(capset_mask, &args.renderer_features)?;
+    // SAFETY: `broccolini` is single-threaded at startup and never spawns threads
+    // in the Zygote process; GPU driver initialization and worker threads only
+    // run inside forked child processes.
+    let zygote = unsafe { Zygote::new(capset_mask, args.renderer_features) }?;
+    let cached_capsets = zygote.probe_capsets()?;
 
     let desc = unsafe { OwnedDescriptor::from_raw_descriptor(args.socket_fd) };
     let tube = Tube::try_from(desc)?;
     let broccolini_control_stream = Stream::<BroccoliniProtocol>::new(tube);
-    run_render_server_zygote_loop(
-        broccolini_control_stream,
-        &cached_capsets,
-        capset_mask,
-        &args.renderer_features,
-    )?;
+    zygote.run(broccolini_control_stream, &cached_capsets)?;
 
     Ok(())
 }

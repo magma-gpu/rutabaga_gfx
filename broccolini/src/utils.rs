@@ -32,6 +32,8 @@ pub enum BroccoliniError {
     #[allow(dead_code)]
     #[error("unimplemented")]
     Unimplemented,
+    #[error("zygote already initialized")]
+    ZygoteAlreadyInitialized,
 }
 
 pub type BroccoliniResult<T> = std::result::Result<T, BroccoliniError>;
