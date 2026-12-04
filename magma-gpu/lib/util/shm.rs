@@ -14,6 +14,8 @@ use crate::util::IntoRawDescriptor;
 use crate::util::OwnedDescriptor;
 use crate::util::RawDescriptor;
 use crate::util::Result;
+use crate::util::MAGMA_GPU_HANDLE_TYPE_MEM_DMABUF;
+use crate::util::MAGMA_GPU_HANDLE_TYPE_MEM_OPAQUE_FD;
 use crate::util::MAGMA_GPU_HANDLE_TYPE_MEM_SHM;
 use crate::util::MAGMA_MAP_ACCESS_RW;
 
@@ -59,20 +61,26 @@ pub fn round_up_to_page_size(v: u64) -> Result<u64> {
         .ok_or(Error::WithContext("rounding up caused overflow"))
 }
 
-/// Seals and validates an untrusted shared-memory handle received over IPC.
+/// Seals and validates an untrusted memory handle received over IPC.
 ///
-/// Ensures `handle` is a `MAGMA_GPU_HANDLE_TYPE_MEM_SHM` descriptor that cannot be shrunk below
-/// `min_size` bytes and satisfies `required_access` mapping permissions.
+/// Ensures `handle` has a supported memory handle type (`MEM_SHM`, `MEM_DMABUF`, or
+/// `MEM_OPAQUE_FD`) matching its actual OS descriptor type, cannot be shrunk below `min_size`
+/// bytes where applicable, and satisfies `required_access` mapping permissions for shared memory
+/// handles.
 pub fn validate_untrusted_handle(
     handle: &mut Handle,
     min_size: u64,
     required_access: u32,
 ) -> Result<()> {
-    if handle.handle_type != MAGMA_GPU_HANDLE_TYPE_MEM_SHM {
-        return Err(Error::InvalidMagmaHandle);
-    }
     if (required_access & !MAGMA_MAP_ACCESS_RW) != 0 {
         return Err(Error::WithContext("invalid required access flags"));
     }
-    platform_validate_untrusted_handle(handle, min_size, required_access)
+    match handle.handle_type {
+        MAGMA_GPU_HANDLE_TYPE_MEM_SHM
+        | MAGMA_GPU_HANDLE_TYPE_MEM_DMABUF
+        | MAGMA_GPU_HANDLE_TYPE_MEM_OPAQUE_FD => {
+            platform_validate_untrusted_handle(handle, min_size, required_access)
+        }
+        _ => Err(Error::InvalidMagmaHandle),
+    }
 }
