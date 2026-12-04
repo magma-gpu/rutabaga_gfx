@@ -100,9 +100,16 @@ impl WorkerProcess {
         let bytes = proc_title.as_bytes();
         if let Ok(c_title) = CString::new(&bytes[..bytes.len().min(15)]) {
             // SAFETY: `c_title` is a valid, null-terminated C string that remains alive
-            // for the duration of the `prctl` syscall.
+            // for the duration of the `prctl` syscall, and all variadic arguments are
+            // passed as `libc::c_ulong` matching the C `prctl` ABI.
             unsafe {
-                libc::prctl(libc::PR_SET_NAME, c_title.as_ptr(), 0, 0, 0);
+                libc::prctl(
+                    libc::PR_SET_NAME,
+                    c_title.as_ptr() as libc::c_ulong,
+                    0 as libc::c_ulong,
+                    0 as libc::c_ulong,
+                    0 as libc::c_ulong,
+                );
             }
         }
     }
