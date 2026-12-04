@@ -27,6 +27,29 @@ pub struct OwnedDescriptor {
 }
 
 impl OwnedDescriptor {
+    /// Validates and adopts an inherited descriptor passed from a parent process.
+    ///
+    /// # Safety
+    ///
+    /// Caller must ensure exclusive ownership was transferred and nothing else
+    /// in this process aliases or closes `raw`.
+    pub unsafe fn try_from_inherited(raw: i64) -> Result<OwnedDescriptor> {
+        let raw_isize = isize::try_from(raw).map_err(|_| Error::from(ErrorKind::InvalidInput))?;
+        if raw_isize <= 0 {
+            return Err(Error::from(ErrorKind::InvalidInput));
+        }
+        // SAFETY: `raw_isize > 0`, so it is neither null nor `INVALID_HANDLE_VALUE`
+        // (`-1`). By `try_from_inherited`'s `# Safety` contract, the caller
+        // transferred exclusive ownership of a valid inherited handle with no
+        // aliases in this process.
+        let owned = unsafe { OwnedHandle::from_raw_handle(raw_isize as RawHandle) };
+        Ok(OwnedDescriptor { owned })
+    }
+
+    pub fn set_cloexec(&self, _cloexec: bool) -> Result<()> {
+        Err(Error::from(ErrorKind::Unsupported))
+    }
+
     pub fn try_clone(&self) -> Result<OwnedDescriptor> {
         let clone = self.owned.try_clone()?;
         Ok(OwnedDescriptor { owned: clone })

@@ -22,7 +22,10 @@ use rustix::fs::FileType;
 use rustix::fs::OFlags;
 use rustix::fs::SealFlags;
 use rustix::fs::SeekFrom;
+use rustix::io::fcntl_getfd;
+use rustix::io::fcntl_setfd;
 use rustix::io::Errno;
+use rustix::io::FdFlags;
 use rustix::net::sockopt::socket_type;
 
 use crate::util::descriptor::AsRawDescriptor;
@@ -44,6 +47,46 @@ pub struct OwnedDescriptor {
 }
 
 impl OwnedDescriptor {
+    /// Validates (`>= 3`, open via `fcntl_getfd`, re-enables `CLOEXEC` on Unix)
+    /// and adopts an inherited descriptor passed from a parent process.
+    ///
+    /// # Safety
+    ///
+    /// Caller must ensure exclusive ownership was transferred and nothing else
+    /// in this process aliases or closes `raw`.
+    pub unsafe fn try_from_inherited(raw: i64) -> Result<OwnedDescriptor> {
+        let raw_fd = RawFd::try_from(raw).map_err(|_| Error::from(ErrorKind::InvalidInput))?;
+        if raw_fd < 3 {
+            return Err(Error::from(ErrorKind::InvalidInput));
+        }
+        let flags = {
+            // SAFETY: `raw_fd >= 3` satisfies `BorrowedFd`'s non-`-1` validity
+            // invariant. By `try_from_inherited`'s `# Safety` contract, nothing
+            // else in this process concurrently closes `raw_fd`. `fcntl_getfd`
+            // probes whether `raw_fd` is open (returning `EBADF` otherwise), and
+            // `borrowed` is dropped before adopting ownership.
+            let borrowed = unsafe { BorrowedFd::borrow_raw(raw_fd) };
+            fcntl_getfd(borrowed)?
+        };
+        // SAFETY: `fcntl_getfd` succeeded above, confirming `raw_fd` is an open
+        // file descriptor (`>= 3`), and the caller guarantees exclusive ownership
+        // was transferred with no aliases in this process.
+        let owned = unsafe { OwnedFd::from_raw_fd(raw_fd) };
+        fcntl_setfd(&owned, flags | FdFlags::CLOEXEC)?;
+        Ok(OwnedDescriptor { owned })
+    }
+
+    pub fn set_cloexec(&self, cloexec: bool) -> Result<()> {
+        let mut flags = fcntl_getfd(&self.owned)?;
+        if cloexec {
+            flags |= FdFlags::CLOEXEC;
+        } else {
+            flags &= !FdFlags::CLOEXEC;
+        }
+        fcntl_setfd(&self.owned, flags)?;
+        Ok(())
+    }
+
     pub fn try_clone(&self) -> Result<OwnedDescriptor> {
         let clone = self.owned.try_clone()?;
         Ok(OwnedDescriptor { owned: clone })
@@ -182,5 +225,47 @@ impl From<File> for OwnedDescriptor {
 impl From<OwnedFd> for OwnedDescriptor {
     fn from(o: OwnedFd) -> OwnedDescriptor {
         OwnedDescriptor { owned: o }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::util::create_pipe;
+    use crate::util::AsBorrowedDescriptor;
+
+    #[test]
+    fn try_from_inherited_rejects_invalid_values() {
+        for bad in [-1, 0, 1, 2, i64::MIN, i64::MAX, 0xffff_ffff, 0x1_0000_0000] {
+            // SAFETY: None of these values name an owned open descriptor; they are
+            // rejected by bounds checks before any fd adoption occurs.
+            let err = unsafe { OwnedDescriptor::try_from_inherited(bad) }.unwrap_err();
+            assert_eq!(err.kind(), ErrorKind::InvalidInput, "bad={bad}");
+        }
+
+        // SAFETY: `i32::MAX` is not an open descriptor in this process; `fcntl_getfd`
+        // fails with `EBADF` without adopting it.
+        let err = unsafe { OwnedDescriptor::try_from_inherited(i32::MAX as i64) }.unwrap_err();
+        assert_eq!(err.raw_os_error(), Some(Errno::BADF.raw_os_error()));
+    }
+
+    #[test]
+    fn try_from_inherited_adopts_and_enables_cloexec() {
+        let (_read_pipe, write_pipe) = create_pipe().unwrap();
+        let dup = write_pipe.as_borrowed_descriptor().try_clone().unwrap();
+        dup.set_cloexec(false).unwrap();
+        assert!(!fcntl_getfd(&dup).unwrap().contains(FdFlags::CLOEXEC));
+
+        let raw = dup.into_raw_descriptor() as i64;
+        // SAFETY: `raw` was just relinquished via `into_raw_descriptor()` above and
+        // nothing else in this process aliases or closes it.
+        let adopted = unsafe { OwnedDescriptor::try_from_inherited(raw) }.unwrap();
+        assert_eq!(adopted.as_raw_descriptor() as i64, raw);
+        assert!(fcntl_getfd(&adopted).unwrap().contains(FdFlags::CLOEXEC));
+
+        adopted.set_cloexec(false).unwrap();
+        assert!(!fcntl_getfd(&adopted).unwrap().contains(FdFlags::CLOEXEC));
+        adopted.set_cloexec(true).unwrap();
+        assert!(fcntl_getfd(&adopted).unwrap().contains(FdFlags::CLOEXEC));
     }
 }

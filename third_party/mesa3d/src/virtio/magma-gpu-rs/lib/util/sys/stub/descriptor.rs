@@ -27,6 +27,20 @@ pub struct OwnedDescriptor {
 }
 
 impl OwnedDescriptor {
+    /// Validates and adopts an inherited descriptor passed from a parent process.
+    ///
+    /// # Safety
+    ///
+    /// Caller must ensure exclusive ownership was transferred and nothing else
+    /// in this process aliases or closes `raw`.
+    pub unsafe fn try_from_inherited(_raw: i64) -> Result<OwnedDescriptor> {
+        Err(Error::from(ErrorKind::Unsupported))
+    }
+
+    pub fn set_cloexec(&self, _cloexec: bool) -> Result<()> {
+        Err(Error::from(ErrorKind::Unsupported))
+    }
+
     pub fn try_clone(&self) -> Result<OwnedDescriptor> {
         let clone = self.owned.try_clone()?;
         Ok(OwnedDescriptor { owned: clone })
