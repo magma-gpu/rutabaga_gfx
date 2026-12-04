@@ -11,9 +11,7 @@ mod zygote;
 use clap::Parser;
 use magma_gpu::protocols::broccolini_protocol::BroccoliniProtocol;
 use magma_gpu::protocols::ipc::Stream;
-use magma_gpu::util::FromRawDescriptor;
 use magma_gpu::util::OwnedDescriptor;
-use magma_gpu::util::RawDescriptor;
 use magma_gpu::util::Tube;
 use rutabaga_gfx::calculate_capset_mask;
 
@@ -26,7 +24,7 @@ use crate::zygote::Zygote;
 struct Args {
     /// The inherited socket file descriptor for the "main"/"parent" render server.
     #[arg(long)]
-    socket_fd: RawDescriptor,
+    socket_fd: i64,
 
     /// Colon-separated list of virtio-gpu context types (e.g. "gfxstream-vulkan").
     #[arg(long, default_value = "")]
@@ -40,6 +38,13 @@ struct Args {
 fn main() -> BroccoliniResult<()> {
     let args = Args::parse();
 
+    // SAFETY: The parent process opened and transferred exclusive ownership of this
+    // inherited control socket descriptor, and nothing else in this process aliases
+    // or closes it.
+    let desc = unsafe { OwnedDescriptor::try_from_inherited(args.socket_fd) }
+        .map_err(|e| BroccoliniError::InvalidSocketFd(args.socket_fd, e))?;
+    let tube = Tube::try_from(desc)?;
+
     let capset_mask = calculate_capset_mask(args.context_types.split(':'));
     if capset_mask == 0 {
         return Err(BroccoliniError::InvalidContextTypes(args.context_types));
@@ -51,8 +56,6 @@ fn main() -> BroccoliniResult<()> {
     let zygote = unsafe { Zygote::new(capset_mask, args.renderer_features) }?;
     let cached_capsets = zygote.probe_capsets()?;
 
-    let desc = unsafe { OwnedDescriptor::from_raw_descriptor(args.socket_fd) };
-    let tube = Tube::try_from(desc)?;
     let broccolini_control_stream = Stream::<BroccoliniProtocol>::new(tube);
     zygote.run(broccolini_control_stream, &cached_capsets)?;
 

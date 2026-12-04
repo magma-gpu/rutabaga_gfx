@@ -23,6 +23,8 @@ pub enum BroccoliniError {
     InvalidCapsetId(u32),
     #[error("no valid rutabaga capsets in --context-types '{0}'")]
     InvalidContextTypes(String),
+    #[error("invalid --socket-fd value {0}: {1}")]
+    InvalidSocketFd(i64, #[source] std::io::Error),
     #[error("magma_gpu error: {0}")]
     MagmaGpuError(#[from] MagmaGpuError),
     #[error("missing context_id in CtxCreate header")]
