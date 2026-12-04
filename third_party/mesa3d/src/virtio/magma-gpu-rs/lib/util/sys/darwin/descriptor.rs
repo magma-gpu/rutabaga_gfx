@@ -6,6 +6,7 @@ use std::io::Error;
 use std::io::ErrorKind;
 use std::io::Result;
 use std::os::fd::AsFd;
+use std::os::fd::BorrowedFd;
 use std::os::fd::OwnedFd;
 use std::os::unix::io::AsRawFd;
 use std::os::unix::io::FromRawFd;
@@ -18,6 +19,9 @@ use rustix::fs::seek;
 use rustix::fs::FileType;
 use rustix::fs::OFlags;
 use rustix::fs::SeekFrom;
+use rustix::io::fcntl_getfd;
+use rustix::io::fcntl_setfd;
+use rustix::io::FdFlags;
 use rustix::net::sockopt::socket_type;
 
 use crate::util::sys::darwin::mach::ReceiveRight;
@@ -43,6 +47,50 @@ pub enum OwnedDescriptor {
 }
 
 impl OwnedDescriptor {
+    /// Validates (`>= 3`, open via `fcntl_getfd`, re-enables `CLOEXEC` on Unix)
+    /// and adopts an inherited descriptor passed from a parent process.
+    ///
+    /// # Safety
+    ///
+    /// Caller must ensure exclusive ownership was transferred and nothing else
+    /// in this process aliases or closes `raw`.
+    pub unsafe fn try_from_inherited(raw: i64) -> Result<OwnedDescriptor> {
+        let raw_fd = RawFd::try_from(raw).map_err(|_| Error::from(ErrorKind::InvalidInput))?;
+        if raw_fd < 3 {
+            return Err(Error::from(ErrorKind::InvalidInput));
+        }
+        let flags = {
+            // SAFETY: `raw_fd >= 3` satisfies `BorrowedFd`'s non-`-1` validity
+            // invariant. By `try_from_inherited`'s `# Safety` contract, nothing
+            // else in this process concurrently closes `raw_fd`. `fcntl_getfd`
+            // probes whether `raw_fd` is open (returning `EBADF` otherwise), and
+            // `borrowed` is dropped before adopting ownership.
+            let borrowed = unsafe { BorrowedFd::borrow_raw(raw_fd) };
+            fcntl_getfd(borrowed)?
+        };
+        // SAFETY: `fcntl_getfd` succeeded above, confirming `raw_fd` is an open
+        // file descriptor (`>= 3`), and the caller guarantees exclusive ownership
+        // was transferred with no aliases in this process.
+        let owned = unsafe { OwnedFd::from_raw_fd(raw_fd) };
+        fcntl_setfd(&owned, flags | FdFlags::CLOEXEC)?;
+        Ok(OwnedDescriptor::Fd(owned))
+    }
+
+    pub fn set_cloexec(&self, cloexec: bool) -> Result<()> {
+        let fd = match self {
+            OwnedDescriptor::Fd(fd) => fd.as_fd(),
+            _ => return Err(Error::from(ErrorKind::Unsupported)),
+        };
+        let mut flags = fcntl_getfd(fd)?;
+        if cloexec {
+            flags |= FdFlags::CLOEXEC;
+        } else {
+            flags &= !FdFlags::CLOEXEC;
+        }
+        fcntl_setfd(fd, flags)?;
+        Ok(())
+    }
+
     pub fn try_clone(&self) -> Result<OwnedDescriptor> {
         match self {
             OwnedDescriptor::Fd(fd) => Ok(OwnedDescriptor::Fd(fd.try_clone()?)),
