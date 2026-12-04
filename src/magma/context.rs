@@ -63,6 +63,7 @@ impl RutabagaContext for MagmaVirtioGpuContext {
             ContextResource {
                 handle: resource.handle.clone(),
                 backing_iovecs: resource.backing_iovecs.take(),
+                _mapping: resource.mapping.clone(),
             },
         );
     }

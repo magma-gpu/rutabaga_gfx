@@ -650,7 +650,7 @@ impl CrossDomainContext {
             }]),
             component_mask: 1 << (RutabagaComponentType::CrossDomain as u8),
             size: resource_create_blob.size,
-            mapping: Some(mapping),
+            mapping: Some(Arc::new(mapping)),
         })
     }
 
@@ -908,6 +908,7 @@ impl RutabagaContext for CrossDomainContext {
             ContextResource {
                 handle: resource.handle.clone(),
                 backing_iovecs: resource.backing_iovecs.take(),
+                _mapping: resource.mapping.clone(),
             },
         );
     }

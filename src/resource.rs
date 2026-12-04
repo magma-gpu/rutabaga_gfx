@@ -55,7 +55,7 @@ pub struct RutabagaResource {
     /// Bitmask of components that have already imported this resource
     pub component_mask: u8,
     pub size: u64,
-    pub mapping: Option<MemoryMapping>,
+    pub mapping: Option<Arc<MemoryMapping>>,
 }
 
 /// The preserved fields of `RutabagaResource` that are saved and loaded across snapshot and

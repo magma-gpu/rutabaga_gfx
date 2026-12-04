@@ -423,10 +423,12 @@ fn calculate_component(component_mask: u8) -> RutabagaResult<RutabagaComponentTy
 /// Not thread-safe, but can be made so easily.  Making non-Rutabaga, C/C++ components
 /// thread-safe is more difficult.
 pub struct Rutabaga {
+    // Declare contexts before resources so context worker threads are joined before
+    // resources (and any shared memory mappings they hold) are dropped.
+    contexts: Map<u32, Box<dyn RutabagaContext>>,
     resources: Map<u32, RutabagaResource>,
     shareable_fences: Map<u64, MagmaGpuHandle>,
-    contexts: Map<u32, Box<dyn RutabagaContext>>,
-    // Declare components after resources and contexts such that it is dropped last.
+    // Declare components after contexts and resources such that it is dropped last.
     components: Map<RutabagaComponentType, Box<dyn RutabagaComponent>>,
     default_component: RutabagaComponentType,
     capset_info: Vec<RutabagaCapsetInfo>,
@@ -481,13 +483,14 @@ impl Rutabaga {
     }
 
     fn destroy_objects(&mut self) -> RutabagaResult<()> {
+        self.contexts.clear();
+
         let resource_ids: Vec<_> = self.resources.keys().cloned().collect();
         resource_ids
             .into_iter()
             .try_for_each(|resource_id| self.unref_resource(resource_id))?;
 
         self.shareable_fences.clear();
-        self.contexts.clear();
 
         Ok(())
     }
@@ -947,7 +950,7 @@ impl Rutabaga {
                         )?;
                         let raw_mapping = mapping.as_raw_mapping();
                         resource.handle = Some(handle);
-                        resource.mapping = Some(mapping);
+                        resource.mapping = Some(Arc::new(mapping));
 
                         return Ok(raw_mapping);
                     } else {
