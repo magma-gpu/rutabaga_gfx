@@ -140,17 +140,15 @@ impl RutabagaContext for RemoteContext {
         for protocol in protocols {
             if let BroccoliniProtocol::RespResourceCreate(resp, mut handle) = protocol {
                 let is_shm = match &mut handle {
-                    BroccoliniHandle::Magma(h)
-                        if h.handle_type == MAGMA_GPU_HANDLE_TYPE_MEM_SHM =>
-                    {
+                    BroccoliniHandle::Magma(h) => {
                         validate_untrusted_handle(
                             h,
                             resource_create_blob.size,
                             MAGMA_MAP_ACCESS_RW,
                         )?;
-                        true
+                        h.handle_type == MAGMA_GPU_HANDLE_TYPE_MEM_SHM
                     }
-                    _ => false,
+                    BroccoliniHandle::Ahb { .. } => false,
                 };
                 let rutabaga_vk_info = RutabagaVulkanInfo {
                     memory_idx: resp.vulkan_info.memory_idx,
