@@ -52,6 +52,8 @@ const SNAPSHOT_DIR: &str = "/tmp/";
 pub enum KumquatGpuError {
     #[error("failed to launch broccolini: {0}")]
     FailedToLaunchBroccolini(std::io::Error),
+    #[error("invalid --pipe-descriptor value {0}: {1}")]
+    InvalidPipeDescriptor(i64, #[source] std::io::Error),
     #[error("Mesa Error {0}")]
     MagmaGpuError(MagmaGpuError),
     #[error("Rutabaga Error {0}")]
