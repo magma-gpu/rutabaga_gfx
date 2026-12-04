@@ -7,11 +7,10 @@ mod kumquat_gpu;
 
 use clap::Parser;
 use kumquat::KumquatBuilder;
-use magma_gpu::util::FromRawDescriptor;
-use magma_gpu::util::IntoRawDescriptor;
 use magma_gpu::util::OwnedDescriptor;
 use magma_gpu::util::WritePipe;
 
+use crate::kumquat_gpu::KumquatGpuError;
 use crate::kumquat_gpu::KumquatGpuResult;
 
 #[derive(Parser, Debug)]
@@ -47,6 +46,16 @@ struct Args {
 fn main() -> KumquatGpuResult<()> {
     let args = Args::parse();
 
+    let write_pipe = if args.pipe_descriptor != 0 {
+        // SAFETY: The parent process opened and transferred exclusive ownership of this
+        // inherited pipe descriptor, and nothing else in this process aliases or closes it.
+        let descriptor = unsafe { OwnedDescriptor::try_from_inherited(args.pipe_descriptor) }
+            .map_err(|e| KumquatGpuError::InvalidPipeDescriptor(args.pipe_descriptor, e))?;
+        Some(WritePipe::new(descriptor))
+    } else {
+        None
+    };
+
     let mut kumquat = KumquatBuilder::new()
         .set_capset_names(args.capset_names)
         .set_remote_capset_names(args.remote_capset_names)
@@ -55,12 +64,7 @@ fn main() -> KumquatGpuResult<()> {
         .set_renderer_features(args.renderer_features)
         .build()?;
 
-    if args.pipe_descriptor != 0 {
-        // SAFETY: the caller passed a descriptor it opened and handed over.
-        let descriptor = unsafe {
-            OwnedDescriptor::from_raw_descriptor(args.pipe_descriptor.into_raw_descriptor())
-        };
-        let write_pipe = WritePipe::new(descriptor);
+    if let Some(write_pipe) = write_pipe {
         write_pipe.write(&1u64.to_le_bytes())?;
     }
 
