@@ -100,6 +100,7 @@ impl AmdGpuBuffer {
         physical_device: Arc<dyn BackendPhysicalDevice>,
         create_info: &MagmaCreateBufferInfo,
         mem_heaps: &[MagmaHeap],
+        has_vram: bool,
     ) -> Result<AmdGpuBuffer> {
         let fd = physical_device.as_fd().unwrap();
 
@@ -124,7 +125,7 @@ impl AmdGpuBuffer {
             let mut mask = 0u64;
             for (i, heap) in mem_heaps.iter().enumerate() {
                 if (create_info.heap_mask & (1u32 << i)) != 0 {
-                    if heap.is_device_local() {
+                    if has_vram && heap.is_device_local() {
                         mask |= AMDGPU_GEM_DOMAIN_VRAM as u64;
                     } else {
                         mask |= AMDGPU_GEM_DOMAIN_GTT as u64;

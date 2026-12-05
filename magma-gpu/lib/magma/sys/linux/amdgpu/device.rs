@@ -68,6 +68,7 @@ use crate::magma::vendor::amdgpu::MAGMA_AMDGPU_QUERY_DEVICE_INFO;
 pub struct AmdGpuPhysicalDevice {
     node: LinuxDeviceNode,
     mem_heaps: Vec<MagmaHeap>,
+    has_vram: bool,
     queue_families: Vec<MagmaQueueFamilyProperties>,
     address_space_properties: Option<MagmaAddressSpaceProperties>,
     timestamp_properties: Option<MagmaTimestampProperties>,
@@ -77,13 +78,14 @@ pub struct AmdGpuPhysicalDevice {
 pub struct AmdGpu {
     physical_device: Arc<dyn BackendPhysicalDevice>,
     mem_heaps: Vec<MagmaHeap>,
+    has_vram: bool,
 }
 
 impl AmdGpuPhysicalDevice {
     pub fn new(path: PathBuf, descriptor: OwnedDescriptor) -> Result<AmdGpuPhysicalDevice> {
         let fd = descriptor.as_fd();
         let dev = amdgpu_info_dev(fd).ok();
-        let mem_heaps = Self::query_memory_heaps(fd, dev.as_ref())?;
+        let (mem_heaps, has_vram) = Self::query_memory_heaps(fd, dev.as_ref())?;
         let queue_families = Self::query_queue_families(fd)?;
         let address_space_properties = dev.map(|d| {
             let va_start = d.virtual_address_offset;
@@ -118,6 +120,7 @@ impl AmdGpuPhysicalDevice {
         Ok(AmdGpuPhysicalDevice {
             node: LinuxDeviceNode::new(path, descriptor),
             mem_heaps,
+            has_vram,
             queue_families,
             address_space_properties,
             timestamp_properties,
@@ -128,7 +131,7 @@ impl AmdGpuPhysicalDevice {
     fn query_memory_heaps(
         fd: BorrowedFd<'_>,
         dev: Option<&drm_amdgpu_info_device>,
-    ) -> Result<Vec<MagmaHeap>> {
+    ) -> Result<(Vec<MagmaHeap>, bool)> {
         let memory_info = amdgpu_info_memory(fd)?;
         let protected_flag = dev
             .filter(|d| (d.ids_flags & AMDGPU_IDS_FLAGS_TMZ as u64) != 0)
@@ -176,7 +179,7 @@ impl AmdGpuPhysicalDevice {
             });
         }
 
-        Ok(heaps)
+        Ok((heaps, has_vram))
     }
 
     fn query_queue_families(fd: BorrowedFd<'_>) -> Result<Vec<MagmaQueueFamilyProperties>> {
@@ -223,6 +226,7 @@ impl GenericPhysicalDevice for AmdGpuPhysicalDevice {
         Ok(Arc::new(AmdGpu::new(
             device_descriptor,
             self.mem_heaps.clone(),
+            self.has_vram,
         )))
     }
 
@@ -272,10 +276,12 @@ impl AmdGpu {
     pub fn new(
         physical_device: Arc<dyn BackendPhysicalDevice>,
         mem_heaps: Vec<MagmaHeap>,
+        has_vram: bool,
     ) -> AmdGpu {
         AmdGpu {
             physical_device,
             mem_heaps,
+            has_vram,
         }
     }
 }
@@ -290,7 +296,9 @@ impl GenericDevice for AmdGpu {
 
         let vram_gtt = amdgpu_info_vram_gtt(fd)?;
 
-        let (budget, usage) = if heap.is_device_local() && heap.is_cpu_visible() {
+        let (budget, usage) = if !self.has_vram {
+            (vram_gtt.gtt_size, amdgpu_info_gtt_usage(fd)?)
+        } else if heap.is_device_local() && heap.is_cpu_visible() {
             (
                 vram_gtt.vram_cpu_accessible_size,
                 amdgpu_info_vis_vram_usage(fd)?,
@@ -335,7 +343,12 @@ impl GenericDevice for AmdGpu {
         self: Arc<AmdGpu>,
         create_info: &MagmaCreateBufferInfo,
     ) -> Result<Arc<dyn BackendBuffer>> {
-        let buf = AmdGpuBuffer::new(self.physical_device.clone(), create_info, &self.mem_heaps)?;
+        let buf = AmdGpuBuffer::new(
+            self.physical_device.clone(),
+            create_info,
+            &self.mem_heaps,
+            self.has_vram,
+        )?;
         let buf: Arc<dyn BackendBuffer> = Arc::new(buf);
         self.physical_device.register_buffer(&buf);
         Ok(buf)
