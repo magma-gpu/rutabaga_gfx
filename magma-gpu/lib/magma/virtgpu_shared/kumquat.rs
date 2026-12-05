@@ -32,7 +32,6 @@ use crate::magma::protocol::MagmaHandleType;
 use crate::magma::protocol::MagmaVirtCapabilities;
 use crate::magma::protocol::MAGMA_TIMEOUT_INFINITE;
 use crate::magma::sys::platform::PlatformPhysicalDevice;
-use crate::magma::traits::AsVirtGpu;
 use crate::magma::traits::BackendPhysicalDevice;
 use crate::magma::virtgpu_shared::decode_capabilities;
 use crate::magma::virtgpu_shared::DecodedPhysicalDevice;
@@ -53,7 +52,6 @@ pub struct KumquatVirtioGpuPhysicalDevice {
 }
 
 impl PlatformPhysicalDevice for KumquatVirtioGpuPhysicalDevice {}
-impl AsVirtGpu for KumquatVirtioGpuPhysicalDevice {}
 impl BackendPhysicalDevice for KumquatVirtioGpuPhysicalDevice {}
 
 impl VirtioGpuPhysicalTransport for KumquatVirtioGpuPhysicalDevice {

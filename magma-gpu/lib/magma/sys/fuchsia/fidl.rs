@@ -24,14 +24,12 @@ pub type zx_signals_t = u32;
 
 pub const ZX_HANDLE_INVALID: zx_handle_t = 0;
 pub const ZX_OK: zx_status_t = 0;
-pub const ZX_ERR_INTERNAL: zx_status_t = -1;
 pub const ZX_ERR_NOT_SUPPORTED: zx_status_t = -2;
 pub const ZX_ERR_NO_RESOURCES: zx_status_t = -3;
 pub const ZX_ERR_NO_MEMORY: zx_status_t = -4;
 pub const ZX_ERR_INVALID_ARGS: zx_status_t = -10;
 pub const ZX_ERR_BAD_HANDLE: zx_status_t = -11;
 pub const ZX_ERR_WRONG_TYPE: zx_status_t = -12;
-pub const ZX_ERR_BAD_STATE: zx_status_t = -20;
 pub const ZX_ERR_TIMED_OUT: zx_status_t = -21;
 pub const ZX_ERR_SHOULD_WAIT: zx_status_t = -22;
 pub const ZX_ERR_CANCELED: zx_status_t = -23;
@@ -241,7 +239,7 @@ pub fn zx_status_to_result(status: zx_status_t) -> Result<()> {
         ZX_ERR_IO | ZX_ERR_PEER_CLOSED | ZX_ERR_CANCELED => Err(Error::ContextKilled),
         ZX_ERR_TIMED_OUT | ZX_ERR_SHOULD_WAIT => Err(Error::TimedOut),
         ZX_ERR_NOT_SUPPORTED => Err(Error::Unimplemented),
-        ZX_ERR_INTERNAL | ZX_ERR_BAD_STATE | _ => Err(Error::InternalError),
+        _ => Err(Error::InternalError),
     }
 }
 

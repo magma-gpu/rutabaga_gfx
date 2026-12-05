@@ -3,12 +3,10 @@
 
 use std::any::Any;
 use std::sync::Arc;
-use std::sync::Mutex;
 use std::time::Instant;
 
 use crate::util::Handle as MagmaGpuHandle;
 use crate::util::MappedRegion;
-use crate::virtgpu_kumquat::VirtGpuKumquat;
 
 use crate::magma::defines::MagmaAddressSpaceProperties;
 use crate::magma::defines::MagmaCreateBufferInfo;
@@ -35,13 +33,6 @@ use crate::magma::ring::RingDeps;
 use crate::magma::ring::RingSeqno;
 use crate::magma::sys::platform::PlatformDevice;
 use crate::magma::sys::platform::PlatformPhysicalDevice;
-
-pub trait AsVirtGpu {
-    #[allow(dead_code)]
-    fn as_virtgpu(&self) -> Option<&Mutex<VirtGpuKumquat>> {
-        None
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MagmaVendorQueryValue {
@@ -377,7 +368,7 @@ pub trait AsVirtioSemaphore {
 }
 
 pub trait BackendPhysicalDevice:
-    PlatformPhysicalDevice + AsVirtGpu + GenericPhysicalDevice + Send + Sync
+    PlatformPhysicalDevice + GenericPhysicalDevice + Send + Sync
 {
 }
 pub trait BackendDevice: GenericDevice + PlatformDevice + Send + Sync {}

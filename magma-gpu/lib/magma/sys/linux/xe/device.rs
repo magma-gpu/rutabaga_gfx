@@ -33,13 +33,13 @@ use crate::magma::sys::linux::xe::ioctl::xe_query_memory_heaps;
 use crate::magma::sys::linux::xe::ioctl::xe_query_memory_regions;
 use crate::magma::sys::linux::xe::memory::XeAddressSpace;
 use crate::magma::sys::linux::xe::memory::XeBuffer;
+use crate::magma::sys::linux::xe::memory::XeMemConfig;
 use crate::magma::sys::linux::xe::queue::XeQueue;
 use crate::magma::sys::linux::DrmDeviceDescriptor;
 use crate::magma::sys::linux::LinuxDeviceNode;
 use crate::magma::sys::linux::PlatformDevice;
 use crate::magma::sys::linux::PlatformPhysicalDevice;
 use crate::magma::traits::write_vendor_query_bytes;
-use crate::magma::traits::AsVirtGpu;
 use crate::magma::traits::BackendAddressSpace;
 use crate::magma::traits::BackendBuffer;
 use crate::magma::traits::BackendDevice;
@@ -68,14 +68,8 @@ pub struct XePhysicalDevice {
 
 pub struct Xe {
     physical_device: Arc<dyn BackendPhysicalDevice>,
-    ip_ver_major: u16,
-    ip_ver_minor: u16,
-    _gtt_size: u64,
-    _mem_alignment: u64,
+    mem_config: XeMemConfig,
     mem_heaps: Vec<MagmaHeap>,
-    has_vram: bool,
-    sysmem_instance: u16,
-    vram_instance: u16,
 }
 
 impl XePhysicalDevice {
@@ -121,7 +115,6 @@ impl XePhysicalDevice {
 
 impl PlatformPhysicalDevice for XePhysicalDevice {}
 
-impl AsVirtGpu for XePhysicalDevice {}
 impl BackendPhysicalDevice for XePhysicalDevice {}
 
 impl GenericPhysicalDevice for XePhysicalDevice {
@@ -213,21 +206,20 @@ impl Xe {
     ) -> Result<Xe> {
         let fd = physical_device.as_fd().unwrap();
         let (_, ip_ver_major, ip_ver_minor, _) = xe_query_gt_list(fd)?;
-        let (gtt_size, mem_alignment, _) = xe_query_config(fd)?;
         let memory_info = xe_query_memory_regions(fd)?;
         let mem_heaps = xe_query_memory_heaps(fd)?;
         let has_vram = memory_info.vram_size != 0 || memory_info.vram_cpu_visible_size != 0;
 
         Ok(Xe {
             physical_device,
-            ip_ver_major,
-            ip_ver_minor,
-            _gtt_size: gtt_size,
-            _mem_alignment: mem_alignment,
+            mem_config: XeMemConfig {
+                ip_ver_major,
+                ip_ver_minor,
+                has_vram,
+                sysmem_instance: memory_info.sysmem_instance,
+                vram_instance: memory_info.vram_instance,
+            },
             mem_heaps,
-            has_vram,
-            sysmem_instance: memory_info.sysmem_instance,
-            vram_instance: memory_info.vram_instance,
         })
     }
 }
@@ -242,7 +234,7 @@ impl GenericDevice for Xe {
         let memory_info = xe_query_memory_regions(fd)?;
         let heap = &self.mem_heaps[heap_idx as usize];
 
-        let (budget, usage) = if !self.has_vram {
+        let (budget, usage) = if !self.mem_config.has_vram {
             (memory_info.sysmem_size, memory_info.sysmem_used)
         } else if heap.is_device_local() && heap.is_cpu_visible() {
             (
@@ -280,13 +272,9 @@ impl GenericDevice for Xe {
     ) -> Result<Arc<dyn BackendBuffer>> {
         let buf = XeBuffer::new(
             self.physical_device.clone(),
-            self.ip_ver_major,
-            self.ip_ver_minor,
+            &self.mem_config,
             create_info,
             &self.mem_heaps,
-            self.has_vram,
-            self.sysmem_instance,
-            self.vram_instance,
         )?;
         let buf: Arc<dyn BackendBuffer> = Arc::new(buf);
         self.physical_device.register_buffer(&buf);
@@ -301,8 +289,7 @@ impl GenericDevice for Xe {
         }
         let buf = XeBuffer::from_existing(
             self.physical_device.clone(),
-            self.ip_ver_major,
-            self.ip_ver_minor,
+            &self.mem_config,
             gem_handle,
             size,
             info.create_info.cache_mode.map_info(),

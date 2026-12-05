@@ -38,7 +38,6 @@ use crate::magma::sys::linux::LinuxDeviceNode;
 use crate::magma::sys::linux::PlatformDevice;
 use crate::magma::sys::linux::PlatformPhysicalDevice;
 use crate::magma::traits::write_vendor_query_bytes;
-use crate::magma::traits::AsVirtGpu;
 use crate::magma::traits::BackendAddressSpace;
 use crate::magma::traits::BackendBuffer;
 use crate::magma::traits::BackendDevice;
@@ -94,7 +93,6 @@ impl PlatformPhysicalDevice for KgslDeviceDescriptor {
     }
 }
 
-impl AsVirtGpu for KgslDeviceDescriptor {}
 impl GenericPhysicalDevice for KgslDeviceDescriptor {
     fn create_device(
         self: Arc<Self>,
@@ -114,12 +112,9 @@ impl GenericPhysicalDevice for KgslDeviceDescriptor {
 impl BackendPhysicalDevice for KgslDeviceDescriptor {}
 
 #[derive(Debug)]
-#[allow(dead_code)]
 pub struct KgslPhysicalDevice {
     node: LinuxDeviceNode,
-    chip_id: u64,
     gpu_id: u32,
-    gmem_size: u64,
     va_size: u64,
     adreno_info: MagmaAdrenoDeviceInfo,
     mem_heaps: Vec<MagmaHeap>,
@@ -131,7 +126,6 @@ pub struct Kgsl {
     semaphore_notify: Arc<(Mutex<u64>, Condvar)>,
 }
 
-#[allow(dead_code)]
 impl KgslPhysicalDevice {
     pub fn new(path: PathBuf, descriptor: OwnedDescriptor) -> KgslPhysicalDevice {
         let fd = descriptor.as_fd();
@@ -206,31 +200,20 @@ impl KgslPhysicalDevice {
 
         KgslPhysicalDevice {
             node: LinuxDeviceNode::new(path, descriptor),
-            chip_id,
             gpu_id,
-            gmem_size,
             va_size,
             adreno_info,
             mem_heaps,
         }
     }
 
-    pub fn chip_id(&self) -> u64 {
-        self.chip_id
-    }
-
     pub fn gpu_id(&self) -> u32 {
         self.gpu_id
-    }
-
-    pub fn gmem_size(&self) -> u64 {
-        self.gmem_size
     }
 }
 
 impl PlatformPhysicalDevice for KgslPhysicalDevice {}
 
-impl AsVirtGpu for KgslPhysicalDevice {}
 impl BackendPhysicalDevice for KgslPhysicalDevice {}
 
 impl GenericPhysicalDevice for KgslPhysicalDevice {

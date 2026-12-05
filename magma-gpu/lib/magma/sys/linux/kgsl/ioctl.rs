@@ -340,21 +340,6 @@ pub fn gpumem_alloc_id(fd: BorrowedFd<'_>, size: u64, is_cached: bool) -> Result
     Ok((req.id, req.gpuaddr as _))
 }
 
-pub fn gpuobj_info_gpuaddr(fd: BorrowedFd<'_>, id: u32) -> u64 {
-    let mut info_req = kgsl_gpuobj_info {
-        id,
-        ..Default::default()
-    };
-    // SAFETY: Underlying descriptor is valid.
-    unsafe {
-        if kgsl_ioctl_gpuobj_info(fd, &mut info_req).is_ok() {
-            info_req.gpuaddr
-        } else {
-            0
-        }
-    }
-}
-
 pub fn vbo_alloc(fd: BorrowedFd<'_>) -> (u32, u64, u64) {
     let mut vbo_id = 0;
     let mut vbo_base = 0;
