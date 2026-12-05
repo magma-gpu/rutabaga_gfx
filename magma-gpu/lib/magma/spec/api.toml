@@ -44,8 +44,10 @@ status_types = [
 ]
 structure_type_header = "MagmaStructureTypeHeader"
 structure_type_enum = "MagmaStructureType"
+panic_error = "MagmaStatus::InternalError as i32"
 custom_imports = [
-    "use magma_gpu::magma::{Error, Result};",
+    "use magma_gpu::magma::MagmaStatus;",
+    "use magma_gpu::magma::Result;",
 ]
 
 [ffi.handle_conversions.Semaphore]

@@ -3,20 +3,49 @@
 // found in the LICENSE file.
 
 use std::boxed::Box;
+use std::ffi::c_void;
 use std::panic::catch_unwind;
 use std::panic::AssertUnwindSafe;
 use std::slice::from_raw_parts;
 use std::slice::from_raw_parts_mut;
 
-use libc::{EINVAL, ESRCH};
 use log::{debug, error};
 
 use magma_gpu::magma::count_devices;
 use magma_gpu::magma::enumerate_devices;
 use magma_gpu::magma::parse_enumerate_info;
+use magma_gpu::magma::Buffer;
+use magma_gpu::magma::Device;
+use magma_gpu::magma::MagmaAddressSpaceProperties;
+use magma_gpu::magma::MagmaCreateBufferInfo;
 use magma_gpu::magma::MagmaEnumeratePhysicalDevicesInfo;
+use magma_gpu::magma::MagmaHandle;
+use magma_gpu::magma::MagmaImportBufferInfo;
+use magma_gpu::magma::MagmaImportHandleInfo;
+use magma_gpu::magma::MagmaMemoryProperties;
+use magma_gpu::magma::MagmaPhysicalDeviceInfo;
 use magma_gpu::magma::MagmaStatus;
+use magma_gpu::magma::MagmaStructureTypeHeader;
+use magma_gpu::magma::MagmaSyncProperties;
+use magma_gpu::magma::MagmaTimestampProperties;
+use magma_gpu::magma::MagmaVendorQuery;
+use magma_gpu::magma::MagmaVendorQueryResult;
 use magma_gpu::magma::PhysicalDevice;
+use magma_gpu::magma::Semaphore;
+use magma_gpu::magma::MAGMA_MAX_MEMORY_HEAPS;
+use magma_gpu::magma::MAGMA_STRUCTURE_TYPE_ADDRESS_SPACE_PROPERTIES;
+use magma_gpu::magma::MAGMA_STRUCTURE_TYPE_CREATE_BUFFER_INFO;
+use magma_gpu::magma::MAGMA_STRUCTURE_TYPE_IMPORT_HANDLE_INFO;
+use magma_gpu::magma::MAGMA_STRUCTURE_TYPE_MEMORY_PROPERTIES;
+use magma_gpu::magma::MAGMA_STRUCTURE_TYPE_PHYSICAL_DEVICE_INFO;
+use magma_gpu::magma::MAGMA_STRUCTURE_TYPE_SYNC_PROPERTIES;
+use magma_gpu::magma::MAGMA_STRUCTURE_TYPE_TIMESTAMP_PROPERTIES;
+use magma_gpu::magma::MAGMA_STRUCTURE_TYPE_VENDOR_QUERY;
+use magma_gpu::util::FromRawDescriptor;
+use magma_gpu::util::Handle as MagmaGpuHandle;
+use magma_gpu::util::IntoRawDescriptor;
+use magma_gpu::util::OwnedDescriptor;
+use magma_gpu::util::RawDescriptor;
 
 const NO_ERROR: i32 = 0;
 
@@ -32,14 +61,38 @@ macro_rules! return_on_error {
     };
 }
 
+// The following structs (in defines.rs) must be ABI-compatible with the FFI
+// header (magma.h).
 #[allow(non_camel_case_types)]
 type magma_physical_device = PhysicalDevice;
-
+#[allow(non_camel_case_types)]
+type magma_device = Device;
+#[allow(non_camel_case_types)]
+type magma_buffer = Buffer;
+#[allow(non_camel_case_types)]
+type magma_semaphore = Semaphore;
+#[allow(non_camel_case_types)]
+type magma_handle = MagmaHandle;
+#[allow(non_camel_case_types)]
+type magma_create_buffer_info = MagmaCreateBufferInfo;
 #[allow(non_camel_case_types)]
 type magma_enumerate_physical_devices_info = MagmaEnumeratePhysicalDevicesInfo;
 
-// The following structs (in define.rs) must be ABI-compatible with FFI header
-// (magma.h).
+unsafe fn adopt_magma_handle(handle: MagmaHandle) -> Option<MagmaGpuHandle> {
+    #[cfg(all(unix, not(target_os = "fuchsia")))]
+    if handle.os_handle < 0 {
+        return None;
+    }
+    #[cfg(any(target_os = "windows", target_os = "fuchsia"))]
+    if handle.os_handle == 0 {
+        return None;
+    }
+    let descriptor = OwnedDescriptor::from_raw_descriptor(handle.os_handle as RawDescriptor);
+    Some(MagmaGpuHandle {
+        os_handle: descriptor,
+        handle_type: handle.handle_type,
+    })
+}
 
 #[no_mangle]
 pub unsafe extern "C" fn magma_enumerate_physical_devices(
@@ -99,54 +152,8 @@ pub unsafe extern "C" fn magma_enumerate_physical_devices(
             MagmaStatus::Success as i32
         }
     }))
-    .unwrap_or(-ESRCH)
+    .unwrap_or(MagmaStatus::InternalError as i32)
 }
-
-use magma_gpu::magma::Buffer;
-use magma_gpu::magma::Device;
-use magma_gpu::magma::MagmaAddressSpaceProperties;
-use magma_gpu::magma::MagmaCreateBufferInfo;
-use magma_gpu::magma::MagmaHandle;
-use magma_gpu::magma::MagmaImportBufferInfo;
-use magma_gpu::magma::MagmaImportHandleInfo;
-use magma_gpu::magma::MagmaMemoryProperties;
-use magma_gpu::magma::MagmaPhysicalDeviceInfo;
-use magma_gpu::magma::MagmaStructureTypeHeader;
-use magma_gpu::magma::MagmaSyncProperties;
-use magma_gpu::magma::MagmaTimestampProperties;
-use magma_gpu::magma::MagmaVendorQuery;
-use magma_gpu::magma::MagmaVendorQueryResult;
-use magma_gpu::magma::Semaphore;
-use magma_gpu::magma::MAGMA_MAX_MEMORY_HEAPS;
-use magma_gpu::magma::MAGMA_STRUCTURE_TYPE_ADDRESS_SPACE_PROPERTIES;
-use magma_gpu::magma::MAGMA_STRUCTURE_TYPE_CREATE_BUFFER_INFO;
-use magma_gpu::magma::MAGMA_STRUCTURE_TYPE_IMPORT_HANDLE_INFO;
-use magma_gpu::magma::MAGMA_STRUCTURE_TYPE_MEMORY_PROPERTIES;
-use magma_gpu::magma::MAGMA_STRUCTURE_TYPE_PHYSICAL_DEVICE_INFO;
-use magma_gpu::magma::MAGMA_STRUCTURE_TYPE_SYNC_PROPERTIES;
-use magma_gpu::magma::MAGMA_STRUCTURE_TYPE_TIMESTAMP_PROPERTIES;
-use magma_gpu::magma::MAGMA_STRUCTURE_TYPE_VENDOR_QUERY;
-use magma_gpu::util::FromRawDescriptor;
-use magma_gpu::util::Handle as MagmaGpuHandle;
-use magma_gpu::util::IntoRawDescriptor;
-use magma_gpu::util::OwnedDescriptor;
-use magma_gpu::util::RawDescriptor;
-use std::ffi::c_void;
-
-#[allow(non_camel_case_types)]
-type magma_device = Device;
-
-#[allow(non_camel_case_types)]
-type magma_buffer = Buffer;
-
-#[allow(non_camel_case_types)]
-type magma_semaphore = Semaphore;
-
-#[allow(non_camel_case_types)]
-type magma_handle = MagmaHandle;
-
-#[allow(non_camel_case_types)]
-type magma_create_buffer_info = MagmaCreateBufferInfo;
 
 #[no_mangle]
 pub unsafe extern "C" fn magma_semaphore_wait_many(
@@ -185,7 +192,7 @@ pub unsafe extern "C" fn magma_semaphore_wait_many(
             }
         }
     }))
-    .unwrap_or(-ESRCH)
+    .unwrap_or(MagmaStatus::InternalError as i32)
 }
 
 #[no_mangle]
@@ -202,7 +209,7 @@ pub unsafe extern "C" fn magma_semaphore_export(
         };
         NO_ERROR
     }))
-    .unwrap_or(-ESRCH)
+    .unwrap_or(MagmaStatus::InternalError as i32)
 }
 
 #[no_mangle]
@@ -211,16 +218,14 @@ pub unsafe extern "C" fn magma_semaphore_import(
     handle: &magma_handle,
 ) -> i32 {
     catch_unwind(AssertUnwindSafe(|| {
-        let descriptor = OwnedDescriptor::from_raw_descriptor(handle.os_handle as RawDescriptor);
-        let gpu_handle = MagmaGpuHandle {
-            os_handle: descriptor,
-            handle_type: handle.handle_type,
+        let Some(gpu_handle) = adopt_magma_handle(*handle) else {
+            return MagmaStatus::InvalidArgs as i32;
         };
         let result = semaphore.import(gpu_handle);
         return_on_error!(result);
         NO_ERROR
     }))
-    .unwrap_or(-ESRCH)
+    .unwrap_or(MagmaStatus::InternalError as i32)
 }
 
 #[no_mangle]
@@ -237,7 +242,7 @@ pub unsafe extern "C" fn magma_buffer_export(
         };
         NO_ERROR
     }))
-    .unwrap_or(-ESRCH)
+    .unwrap_or(MagmaStatus::InternalError as i32)
 }
 
 #[no_mangle]
@@ -269,19 +274,8 @@ pub unsafe extern "C" fn magma_device_create_buffer(
         }
 
         if let Some(ext) = import_ext {
-            #[cfg(all(unix, not(target_os = "fuchsia")))]
-            if ext.handle.os_handle < 0 {
+            let Some(gpu_handle) = adopt_magma_handle(ext.handle) else {
                 return MagmaStatus::InvalidArgs as i32;
-            }
-            #[cfg(any(target_os = "windows", target_os = "fuchsia"))]
-            if ext.handle.os_handle == 0 {
-                return MagmaStatus::InvalidArgs as i32;
-            }
-            let descriptor =
-                OwnedDescriptor::from_raw_descriptor(ext.handle.os_handle as RawDescriptor);
-            let gpu_handle = MagmaGpuHandle {
-                os_handle: descriptor,
-                handle_type: ext.handle.handle_type,
             };
             let mut create_info = *info;
             create_info.header.p_next = 0;
@@ -300,7 +294,7 @@ pub unsafe extern "C" fn magma_device_create_buffer(
         *buffer_out = Box::into_raw(Box::new(res)) as _;
         NO_ERROR
     }))
-    .unwrap_or(-ESRCH)
+    .unwrap_or(MagmaStatus::InternalError as i32)
 }
 
 #[no_mangle]
@@ -310,7 +304,7 @@ pub unsafe extern "C" fn magma_physical_device_query(
 ) -> i32 {
     catch_unwind(AssertUnwindSafe(|| {
         if query.is_null() {
-            return -EINVAL;
+            return MagmaStatus::InvalidArgs as i32;
         }
 
         let mut overall_status = NO_ERROR;
@@ -382,12 +376,12 @@ pub unsafe extern "C" fn magma_physical_device_query(
                     }
                     out.header.p_next = next as u64;
                 }
-                _ => return -EINVAL,
+                _ => return MagmaStatus::InvalidArgs as i32,
             }
             curr = next;
         }
 
         overall_status
     }))
-    .unwrap_or(-ESRCH)
+    .unwrap_or(MagmaStatus::InternalError as i32)
 }

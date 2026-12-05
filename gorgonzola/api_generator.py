@@ -88,6 +88,7 @@ class FfiSection(T.TypedDict, total=False):
     crate_name: str
     structure_type_header: str
     structure_type_enum: str
+    panic_error: str
     custom_imports: T.List[str]
     exclude_imports: T.List[str]
     status_types: T.List[str]
@@ -295,6 +296,7 @@ class ApiGenerator:
             structure_type_enum=ffi_raw.get(
                 'structure_type_enum', f'{api_pascal}StructureType'
             ),
+            panic_error=ffi_raw.get('panic_error', '-1'),
             custom_imports=list(ffi_raw.get('custom_imports', [])),
             exclude_imports=set(ffi_raw.get('exclude_imports', [])),
             status_types=set(ffi_raw.get('status_types', [])),

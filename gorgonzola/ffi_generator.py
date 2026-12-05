@@ -46,7 +46,6 @@ use std::ptr::null_mut;
 use std::slice::{from_raw_parts, from_raw_parts_mut};
 use std::sync::{Arc, Mutex};
 
-use libc::{EINVAL, ESRCH};
 use log::{debug, error};
 """
 
@@ -75,8 +74,6 @@ macro_rules! return_on_error {
     };
 }
 """
-
-UNWRAP_OR_ESRCH = 'unwrap_or(-ESRCH)'
 
 
 def _to_ffi_type_str(type_inst: GorgonzolaTypeInstance, api_data: PostProcessedApiData) -> str:
@@ -340,7 +337,6 @@ class FFIGenerator(BaseGenerator):
         else:
             ffi_name = to_snake_case(obj.name)
         if ffi_name != obj.name:
-            self.code_writer.write_line('#[allow(non_camel_case_types)]')
             self.code_writer.write_line(f'pub type {ffi_name} = {obj.name};')
             self.code_writer.write_line()
 
@@ -360,7 +356,8 @@ class FFIGenerator(BaseGenerator):
             ret_type = 'i32'
 
         func_name = to_snake_case(obj.name)
-        unwrap_expr = 'unwrap_or(())' if ret_type == '()' else UNWRAP_OR_ESRCH
+        panic_error = self.api_data.ffi_config.panic_error
+        unwrap_expr = 'unwrap_or(())' if ret_type == '()' else f'unwrap_or({panic_error})'
 
         w = self.code_writer
         w.write_line('#[no_mangle]')

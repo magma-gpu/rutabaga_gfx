@@ -193,6 +193,15 @@ TEST_F(MagmaFfiTest, PhysicalDeviceProperties) {
 
     EXPECT_NE(sync_props_.capabilities, 0u);
     EXPECT_GT(as_props_.va_size, 0u);
+
+    EXPECT_EQ(magma_physical_device_query(physical_devices_[0], nullptr),
+              MAGMA_STATUS_INVALID_ARGS);
+
+    struct magma_structure_type_header bad_query = {};
+    bad_query.s_type = static_cast<magma_structure_type_t>(0xdeadbeef);
+    bad_query.size = sizeof(bad_query);
+    EXPECT_EQ(magma_physical_device_query(physical_devices_[0], &bad_query),
+              MAGMA_STATUS_INVALID_ARGS);
 }
 
 TEST_F(MagmaFfiTest, VendorQuery) {
