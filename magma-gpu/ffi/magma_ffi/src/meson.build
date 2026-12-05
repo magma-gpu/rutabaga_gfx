@@ -16,19 +16,13 @@ dep_rust_log = dependency('rust-log',
   required : true,
 )
 
-dep_rust_libc = dependency('rust-libc',
-  version : '>= 0.2.168',
-  fallback : ['libc-0.2-rs', 'dep_libc'],
-  required : true,
-)
-
 libmagma_ffi = static_library(
   'magma_ffi',
   'lib.rs',
   gnu_symbol_visibility : 'hidden',
   rust_abi : 'c',
   override_options : ['rust_std=2021', 'build.rust_std=2021'],
-  dependencies : [dep_magma_gpu, dep_rust_log, dep_rust_libc],
+  dependencies : [dep_magma_gpu, dep_rust_log],
 )
 
 inc_magma_ffi = include_directories('../include')

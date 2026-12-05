@@ -290,6 +290,7 @@ class FfiConfig:
     status_types: T.Set[str] = field(default_factory=set)
     structure_type_header: str = ''
     structure_type_enum: str = ''
+    panic_error: str = '-1'
     handle_conversions: T.Dict[str, HandleConversion] = field(default_factory=dict)
 
 

@@ -23,7 +23,6 @@ use std::ptr::null_mut;
 use std::slice::{from_raw_parts, from_raw_parts_mut};
 use std::sync::{Arc, Mutex};
 
-use libc::{EINVAL, ESRCH};
 use log::{debug, error};
 
 use magma_gpu::magma::AddressSpace;
@@ -56,6 +55,7 @@ use magma_gpu::magma::MagmaQueuePriority;
 use magma_gpu::magma::MagmaSemaphoreType;
 use magma_gpu::magma::MagmaSemaphoreUseFlags;
 use magma_gpu::magma::MagmaSemaphoreWaitFlags;
+use magma_gpu::magma::MagmaStatus;
 use magma_gpu::magma::MagmaStructureType;
 use magma_gpu::magma::MagmaStructureTypeHeader;
 use magma_gpu::magma::MagmaSubmitAddressSpaceInfo;
@@ -71,8 +71,8 @@ use magma_gpu::magma::MagmaTimestampProperties;
 use magma_gpu::magma::MagmaVendorQuery;
 use magma_gpu::magma::PhysicalDevice;
 use magma_gpu::magma::Queue;
+use magma_gpu::magma::Result;
 use magma_gpu::magma::Semaphore;
-use magma_gpu::magma::{Error, Result};
 
 const NO_ERROR: i32 = 0;
 
@@ -101,88 +101,60 @@ macro_rules! return_on_error {
 pub const MAGMA_MAX_MEMORY_HEAPS: usize = 32;
 pub const MAGMA_MAX_QUEUES: usize = 16;
 pub const MAGMA_TIMEOUT_INFINITE: u64 = 0xFFFFFFFFFFFFFFFF;
-#[allow(non_camel_case_types)]
 pub type magma_queue = Queue;
 
-#[allow(non_camel_case_types)]
 pub type magma_address_space = AddressSpace;
 
-#[allow(non_camel_case_types)]
 pub type magma_buffer = Buffer;
 
-#[allow(non_camel_case_types)]
 pub type magma_semaphore = Semaphore;
 
-#[allow(non_camel_case_types)]
 pub type magma_physical_device = PhysicalDevice;
 
-#[allow(non_camel_case_types)]
 pub type magma_device = Device;
 
-#[allow(non_camel_case_types)]
 pub type magma_queue_priority = MagmaQueuePriority;
 
-#[allow(non_camel_case_types)]
 pub type magma_semaphore_type = MagmaSemaphoreType;
 
-#[allow(non_camel_case_types)]
 pub type magma_device_type = MagmaDeviceType;
 
-#[allow(non_camel_case_types)]
 pub type magma_cache_mode = MagmaCacheMode;
 
-#[allow(non_camel_case_types)]
 pub type magma_queue_flags = MagmaQueueFlags;
 
-#[allow(non_camel_case_types)]
 pub type magma_gpu_map_flags = MagmaGpuMapFlags;
 
-#[allow(non_camel_case_types)]
 pub type magma_buffer_flag = MagmaBufferFlag;
 
-#[allow(non_camel_case_types)]
 pub type magma_sync_capability = MagmaSyncCapability;
 
-#[allow(non_camel_case_types)]
 pub type magma_semaphore_use_flags = MagmaSemaphoreUseFlags;
 
-#[allow(non_camel_case_types)]
 pub type magma_semaphore_wait_flags = MagmaSemaphoreWaitFlags;
 
-#[allow(non_camel_case_types)]
 pub type magma_handle_type = MagmaHandleType;
 
-#[allow(non_camel_case_types)]
 pub type magma_heap_flag = MagmaHeapFlag;
 
-#[allow(non_camel_case_types)]
 pub type magma_heap = MagmaHeap;
 
-#[allow(non_camel_case_types)]
 pub type magma_heap_budget = MagmaHeapBudget;
 
-#[allow(non_camel_case_types)]
 pub type magma_pci_bus_info = MagmaPciBusInfo;
 
-#[allow(non_camel_case_types)]
 pub type magma_create_queue_info = MagmaCreateQueueInfo;
 
-#[allow(non_camel_case_types)]
 pub type magma_queue_family_properties = MagmaQueueFamilyProperties;
 
-#[allow(non_camel_case_types)]
 pub type magma_mapping = MagmaMapping;
 
-#[allow(non_camel_case_types)]
 pub type magma_handle = MagmaHandle;
 
-#[allow(non_camel_case_types)]
 pub type magma_create_buffer_info = MagmaCreateBufferInfo;
 
-#[allow(non_camel_case_types)]
 pub type magma_import_handle_info = MagmaImportHandleInfo;
 
-#[allow(non_camel_case_types)]
 pub type magma_device_create_info = MagmaDeviceCreateInfo;
 
 #[repr(C)]
@@ -354,7 +326,6 @@ impl magma_submit_info {
     }
 }
 
-#[allow(non_camel_case_types)]
 pub type magma_submit_address_space_info = MagmaSubmitAddressSpaceInfo;
 
 #[repr(C)]
@@ -421,7 +392,6 @@ impl magma_submit_map_buffer_info {
     }
 }
 
-#[allow(non_camel_case_types)]
 pub type magma_submit_unmap_buffer_info = MagmaSubmitUnmapBufferInfo;
 
 #[repr(C)]
@@ -458,31 +428,22 @@ impl magma_submit_resources_info {
     }
 }
 
-#[allow(non_camel_case_types)]
 pub type magma_create_semaphore_info = MagmaCreateSemaphoreInfo;
 
-#[allow(non_camel_case_types)]
 pub type magma_sync_properties = MagmaSyncProperties;
 
-#[allow(non_camel_case_types)]
 pub type magma_memory_properties = MagmaMemoryProperties;
 
-#[allow(non_camel_case_types)]
 pub type magma_physical_device_info = MagmaPhysicalDeviceInfo;
 
-#[allow(non_camel_case_types)]
 pub type magma_address_space_properties = MagmaAddressSpaceProperties;
 
-#[allow(non_camel_case_types)]
 pub type magma_timestamp_properties = MagmaTimestampProperties;
 
-#[allow(non_camel_case_types)]
 pub type magma_vendor_query = MagmaVendorQuery;
 
-#[allow(non_camel_case_types)]
 pub type magma_enumerate_physical_devices_info = MagmaEnumeratePhysicalDevicesInfo;
 
-#[allow(non_camel_case_types)]
 pub type magma_fuchsia_enumerate_info = MagmaFuchsiaEnumerateInfo;
 
 #[no_mangle]
@@ -497,7 +458,7 @@ pub unsafe extern "C" fn magma_physical_device_create_device(
         *device = Box::into_raw(Box::new(res)) as _;
         NO_ERROR
     }))
-    .unwrap_or(-ESRCH)
+    .unwrap_or(MagmaStatus::InternalError as i32)
 }
 
 #[no_mangle]
@@ -512,7 +473,7 @@ pub unsafe extern "C" fn magma_device_get_memory_budget(
         *budget = return_on_error!(result);
         NO_ERROR
     }))
-    .unwrap_or(-ESRCH)
+    .unwrap_or(MagmaStatus::InternalError as i32)
 }
 
 #[no_mangle]
@@ -527,7 +488,7 @@ pub unsafe extern "C" fn magma_device_create_address_space(
         *address_space = Box::into_raw(Box::new(res)) as _;
         NO_ERROR
     }))
-    .unwrap_or(-ESRCH)
+    .unwrap_or(MagmaStatus::InternalError as i32)
 }
 
 #[no_mangle]
@@ -544,7 +505,7 @@ pub unsafe extern "C" fn magma_device_create_queue(
         *queue = Box::into_raw(Box::new(res)) as _;
         NO_ERROR
     }))
-    .unwrap_or(-ESRCH)
+    .unwrap_or(MagmaStatus::InternalError as i32)
 }
 
 #[no_mangle]
@@ -557,7 +518,7 @@ pub unsafe extern "C" fn magma_device_release(device: &mut *mut magma_device) ->
         }
         NO_ERROR
     }))
-    .unwrap_or(-ESRCH)
+    .unwrap_or(MagmaStatus::InternalError as i32)
 }
 
 #[no_mangle]
@@ -572,7 +533,7 @@ pub unsafe extern "C" fn magma_physical_device_release(
         }
         NO_ERROR
     }))
-    .unwrap_or(-ESRCH)
+    .unwrap_or(MagmaStatus::InternalError as i32)
 }
 
 #[no_mangle]
@@ -585,7 +546,7 @@ pub unsafe extern "C" fn magma_buffer_release(buffer: &mut *mut magma_buffer) ->
         }
         NO_ERROR
     }))
-    .unwrap_or(-ESRCH)
+    .unwrap_or(MagmaStatus::InternalError as i32)
 }
 
 #[no_mangle]
@@ -598,7 +559,7 @@ pub unsafe extern "C" fn magma_queue_release(queue: &mut *mut magma_queue) -> i3
         }
         NO_ERROR
     }))
-    .unwrap_or(-ESRCH)
+    .unwrap_or(MagmaStatus::InternalError as i32)
 }
 
 #[no_mangle]
@@ -613,7 +574,7 @@ pub unsafe extern "C" fn magma_address_space_release(
         }
         NO_ERROR
     }))
-    .unwrap_or(-ESRCH)
+    .unwrap_or(MagmaStatus::InternalError as i32)
 }
 
 #[no_mangle]
@@ -634,7 +595,7 @@ pub unsafe extern "C" fn magma_queue_submit(
         let _ = &rust_submit_info_exts;
         return_result(result)
     }))
-    .unwrap_or(-ESRCH)
+    .unwrap_or(MagmaStatus::InternalError as i32)
 }
 
 #[no_mangle]
@@ -650,7 +611,7 @@ pub unsafe extern "C" fn magma_device_create_semaphore(
         *semaphore = Box::into_raw(Box::new(res)) as _;
         NO_ERROR
     }))
-    .unwrap_or(-ESRCH)
+    .unwrap_or(MagmaStatus::InternalError as i32)
 }
 
 #[no_mangle]
@@ -663,7 +624,7 @@ pub unsafe extern "C" fn magma_semaphore_release(semaphore: &mut *mut magma_sema
         }
         NO_ERROR
     }))
-    .unwrap_or(-ESRCH)
+    .unwrap_or(MagmaStatus::InternalError as i32)
 }
 
 #[no_mangle]
@@ -676,7 +637,7 @@ pub unsafe extern "C" fn magma_semaphore_wait(
         let result = semaphore.wait(rel_timeout_ns);
         return_result(result)
     }))
-    .unwrap_or(-ESRCH)
+    .unwrap_or(MagmaStatus::InternalError as i32)
 }
 
 #[no_mangle]
@@ -686,7 +647,7 @@ pub unsafe extern "C" fn magma_semaphore_signal(semaphore: &mut magma_semaphore)
         let result = semaphore.signal();
         return_result(result)
     }))
-    .unwrap_or(-ESRCH)
+    .unwrap_or(MagmaStatus::InternalError as i32)
 }
 
 #[no_mangle]
@@ -701,7 +662,7 @@ pub unsafe extern "C" fn magma_semaphore_timeline_wait(
         let result = semaphore.timeline_wait(point, rel_timeout_ns, flags);
         return_result(result)
     }))
-    .unwrap_or(-ESRCH)
+    .unwrap_or(MagmaStatus::InternalError as i32)
 }
 
 #[no_mangle]
@@ -714,7 +675,7 @@ pub unsafe extern "C" fn magma_semaphore_timeline_signal(
         let result = semaphore.timeline_signal(point);
         return_result(result)
     }))
-    .unwrap_or(-ESRCH)
+    .unwrap_or(MagmaStatus::InternalError as i32)
 }
 
 #[no_mangle]
@@ -728,7 +689,7 @@ pub unsafe extern "C" fn magma_semaphore_timeline_query(
         *point_out = return_on_error!(result);
         NO_ERROR
     }))
-    .unwrap_or(-ESRCH)
+    .unwrap_or(MagmaStatus::InternalError as i32)
 }
 
 #[no_mangle]
@@ -738,7 +699,7 @@ pub unsafe extern "C" fn magma_queue_check_status(queue: &mut magma_queue) -> i3
         let result = queue.check_status();
         return_result(result)
     }))
-    .unwrap_or(-ESRCH)
+    .unwrap_or(MagmaStatus::InternalError as i32)
 }
 
 #[no_mangle]
@@ -752,7 +713,7 @@ pub unsafe extern "C" fn magma_buffer_map(
         *mapping_out = return_on_error!(result);
         NO_ERROR
     }))
-    .unwrap_or(-ESRCH)
+    .unwrap_or(MagmaStatus::InternalError as i32)
 }
 
 #[no_mangle]
@@ -762,7 +723,7 @@ pub unsafe extern "C" fn magma_buffer_unmap(buffer: &mut magma_buffer) -> i32 {
         let result = buffer.unmap_cpu();
         return_result(result)
     }))
-    .unwrap_or(-ESRCH)
+    .unwrap_or(MagmaStatus::InternalError as i32)
 }
 
 #[no_mangle]
@@ -772,7 +733,7 @@ pub unsafe extern "C" fn magma_semaphore_reset(semaphore: &mut magma_semaphore) 
         let result = semaphore.reset();
         return_result(result)
     }))
-    .unwrap_or(-ESRCH)
+    .unwrap_or(MagmaStatus::InternalError as i32)
 }
 
 #[no_mangle]
@@ -789,7 +750,7 @@ pub unsafe extern "C" fn magma_address_space_map_buffer(
         let result = address_space.map_buffer_gpu(buffer, buffer_offset, gpu_va, size, flags);
         return_result(result)
     }))
-    .unwrap_or(-ESRCH)
+    .unwrap_or(MagmaStatus::InternalError as i32)
 }
 
 #[no_mangle]
@@ -803,5 +764,5 @@ pub unsafe extern "C" fn magma_address_space_unmap_buffer(
         let result = address_space.unmap_buffer_gpu(gpu_va, size);
         return_result(result)
     }))
-    .unwrap_or(-ESRCH)
+    .unwrap_or(MagmaStatus::InternalError as i32)
 }

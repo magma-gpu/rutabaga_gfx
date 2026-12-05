@@ -13,6 +13,5 @@ path = "src/lib.rs"
 crate-type = ["cdylib", "staticlib"]
 
 [dependencies]
-libc = "0.2.168"
 log = "0.4.22"
-magma-gpu = { path = "../..", version = "0.1.90", features = ["magma"] }
+magma-gpu = { path = "../..", version = "0.1.91", features = ["magma"] }
