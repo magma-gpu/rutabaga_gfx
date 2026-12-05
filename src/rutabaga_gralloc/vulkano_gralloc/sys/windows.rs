@@ -20,7 +20,7 @@ use crate::RutabagaResult;
 
 impl VulkanoGralloc {
     /// Get the extensions that should be enabled.
-    pub(crate) fn get_desired_device_extensions() -> DeviceExtensions {
+    pub fn get_desired_device_extensions() -> DeviceExtensions {
         DeviceExtensions {
             khr_dedicated_allocation: true,
             khr_get_memory_requirements2: true,
@@ -35,7 +35,7 @@ impl VulkanoGralloc {
     /// # Safety
     /// Safe if the memory handle given is an opaque Win32 handle, and the allocation info matches
     /// the information at the time the memory was created.
-    pub(crate) unsafe fn import_memory(
+    pub unsafe fn import_memory(
         device: Arc<Device>,
         allocate_info: MemoryAllocateInfo,
         handle: MagmaGpuHandle,
