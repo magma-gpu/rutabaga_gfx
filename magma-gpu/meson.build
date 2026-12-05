@@ -21,11 +21,6 @@ if host_machine.system() == 'fuchsia'
   add_languages('cpp', native : false)
 endif
 
-if with_magma
-  subdir('magma/headers')
-  subdir('magma')
-endif
-
 subdir('lib')
 
 meson.override_dependency('magma-gpu', dep_magma_gpu)

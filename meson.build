@@ -72,10 +72,6 @@ endif
 if host_machine.system() == 'fuchsia' or (with_magma and with_ffi and with_tests)
   add_languages('cpp', native: false)
 endif
-if with_magma
-  subdir('magma-gpu/magma/headers')
-  subdir('magma-gpu/magma')
-endif
 subdir('magma-gpu/lib')
 if with_magma and with_ffi
   subdir('magma-gpu/ffi/magma_ffi/src')

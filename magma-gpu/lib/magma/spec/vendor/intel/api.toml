@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 [api]
-name = "magma_adreno"
+name = "magma_intel"
 major_version = 0
 minor_version = 1
 patch_version = 0
@@ -13,5 +13,5 @@ holder = "The Magma GPU Project"
 year = 2026
 
 [out_dir_info.client]
-header = "ffi/magma_ffi/include/magma_adreno.h"
-protocol = "magma/vendor/adreno.rs"
+header = "ffi/magma_ffi/include/magma_intel.h"
+protocol = "lib/magma/vendor/intel.rs"

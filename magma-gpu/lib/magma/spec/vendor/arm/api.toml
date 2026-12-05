@@ -14,4 +14,4 @@ year = 2026
 
 [out_dir_info.client]
 header = "ffi/magma_ffi/include/magma_arm.h"
-protocol = "magma/vendor/arm.rs"
+protocol = "lib/magma/vendor/arm.rs"
