@@ -19,7 +19,6 @@ use crate::util::FromRawDescriptor;
 use crate::util::Handle as MagmaGpuHandle;
 use crate::util::MemoryMapping;
 use crate::util::OwnedDescriptor;
-use crate::util::RawDescriptor;
 use crate::util::MAGMA_GPU_HANDLE_TYPE_MEM_DMABUF;
 use libc::O_CLOEXEC;
 use libc::O_RDWR;
@@ -56,7 +55,6 @@ use crate::magma::sys::linux::PanthorPhysicalDevice;
 use crate::magma::sys::linux::XePhysicalDevice;
 use crate::magma::sys::linux::DRM_DIR_NAME;
 use crate::magma::sys::linux::DRM_RENDER_MINOR_NAME;
-use crate::magma::traits::AsVirtGpu;
 use crate::magma::traits::BackendBuffer;
 use crate::magma::traits::BackendDevice;
 use crate::magma::traits::BackendPhysicalDevice;
@@ -148,7 +146,6 @@ impl PlatformPhysicalDevice for DrmDeviceDescriptor {
     }
 }
 
-impl AsVirtGpu for DrmDeviceDescriptor {}
 impl GenericPhysicalDevice for DrmDeviceDescriptor {
     fn create_device(
         self: Arc<Self>,
@@ -183,7 +180,6 @@ impl std::ops::Deref for LinuxDescriptor {
     }
 }
 
-#[allow(dead_code)]
 pub trait PlatformPhysicalDevice {
     fn as_linux_descriptor(&self) -> Option<&LinuxDescriptor> {
         None
@@ -195,12 +191,6 @@ pub trait PlatformPhysicalDevice {
 
     fn as_fd(&self) -> Option<BorrowedFd<'_>> {
         self.as_descriptor().map(|d| d.as_fd())
-    }
-
-    fn as_raw_descriptor(&self) -> RawDescriptor {
-        self.as_descriptor()
-            .map(|d| d.as_raw_descriptor())
-            .unwrap_or(-1)
     }
 
     fn cpu_map(&self, offset: u64, size: usize) -> Result<MemoryMapping> {

@@ -49,7 +49,6 @@ use crate::magma::sys::linux::LinuxDeviceNode;
 use crate::magma::sys::linux::PlatformDevice;
 use crate::magma::sys::linux::PlatformPhysicalDevice;
 use crate::magma::traits::write_vendor_query_bytes;
-use crate::magma::traits::AsVirtGpu;
 use crate::magma::traits::BackendAddressSpace;
 use crate::magma::traits::BackendBuffer;
 use crate::magma::traits::BackendDevice;
@@ -212,7 +211,6 @@ impl AmdGpuPhysicalDevice {
 
 impl PlatformPhysicalDevice for AmdGpuPhysicalDevice {}
 
-impl AsVirtGpu for AmdGpuPhysicalDevice {}
 impl BackendPhysicalDevice for AmdGpuPhysicalDevice {}
 
 impl GenericPhysicalDevice for AmdGpuPhysicalDevice {

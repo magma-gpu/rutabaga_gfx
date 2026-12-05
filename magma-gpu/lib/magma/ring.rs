@@ -171,14 +171,15 @@ impl MagmaRingBuffer {
         let data_ptr = unsafe { base_ptr.add(CONTROL_HEADER_SIZE) };
         let data_size = total_size - CONTROL_HEADER_SIZE;
 
-        // Initialize header if uninitialized
-        let ctrl_ref = unsafe { &*control };
-        if ctrl_ref.magic != MAGMA_RING_MAGIC {
-            ctrl_ref.sentinel.store(0, Ordering::Relaxed);
+        // Initialize header if uninitialized (write non-atomic fields through raw pointer
+        // before creating any shared `&MagmaRingControl` reference).
+        if unsafe { (*control).magic } != MAGMA_RING_MAGIC {
             unsafe {
                 (*control).magic = MAGMA_RING_MAGIC;
                 (*control).ring_size = data_size as u32;
             }
+            let ctrl_ref = unsafe { &*control };
+            ctrl_ref.sentinel.store(0, Ordering::Relaxed);
             ctrl_ref.read_offset.store(0, Ordering::Relaxed);
             ctrl_ref.write_offset.store(0, Ordering::Relaxed);
             ctrl_ref.status.store(RING_STATUS_ASLEEP, Ordering::Relaxed);
@@ -238,12 +239,6 @@ impl MagmaRingBuffer {
         self.control()
             .completed_seqno
             .store(seqno, Ordering::Release);
-    }
-
-    #[inline]
-    #[allow(dead_code)]
-    pub fn load_sentinel(&self) -> u32 {
-        self.control().sentinel.load(Ordering::Acquire)
     }
 
     /// Write a command into the circular buffer.

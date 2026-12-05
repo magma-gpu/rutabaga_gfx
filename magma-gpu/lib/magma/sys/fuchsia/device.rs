@@ -63,7 +63,6 @@ use crate::magma::sys::fuchsia::semaphore::FuchsiaSemaphore;
 use crate::magma::sys::fuchsia::PlatformDevice;
 use crate::magma::sys::fuchsia::PlatformPhysicalDevice;
 use crate::magma::traits::write_vendor_query_bytes;
-use crate::magma::traits::AsVirtGpu;
 use crate::magma::traits::BackendAddressSpace;
 use crate::magma::traits::BackendBuffer;
 use crate::magma::traits::BackendDevice;
@@ -202,7 +201,6 @@ impl FuchsiaPhysicalDevice {
 }
 
 impl PlatformPhysicalDevice for FuchsiaPhysicalDevice {}
-impl AsVirtGpu for FuchsiaPhysicalDevice {}
 impl BackendPhysicalDevice for FuchsiaPhysicalDevice {}
 
 impl GenericPhysicalDevice for FuchsiaPhysicalDevice {

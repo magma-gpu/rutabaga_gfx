@@ -1,8 +1,6 @@
 // Copyright 2026 The Magma GPU Project
 // SPDX-License-Identifier: MIT
 
-#![allow(dead_code)]
-
 mod device;
 pub mod kumquat;
 mod memory;
@@ -19,14 +17,7 @@ use crate::util::Handle as MagmaGpuHandle;
 use crate::util::MappedRegion;
 use crate::util::Reader;
 use crate::virtgpu_kumquat::defines::VirtGpuParam;
-use crate::virtgpu_kumquat::defines::VIRTGPU_KUMQUAT_PARAM_3D_FEATURES;
-use crate::virtgpu_kumquat::defines::VIRTGPU_KUMQUAT_PARAM_CAPSET_QUERY_FIX;
 use crate::virtgpu_kumquat::defines::VIRTGPU_KUMQUAT_PARAM_CONTEXT_INIT;
-use crate::virtgpu_kumquat::defines::VIRTGPU_KUMQUAT_PARAM_CREATE_GUEST_HANDLE;
-use crate::virtgpu_kumquat::defines::VIRTGPU_KUMQUAT_PARAM_CROSS_DEVICE;
-use crate::virtgpu_kumquat::defines::VIRTGPU_KUMQUAT_PARAM_EXPLICIT_DEBUG_NAME;
-use crate::virtgpu_kumquat::defines::VIRTGPU_KUMQUAT_PARAM_FENCE_PASSING;
-use crate::virtgpu_kumquat::defines::VIRTGPU_KUMQUAT_PARAM_HOST_VISIBLE;
 use crate::virtgpu_kumquat::defines::VIRTGPU_KUMQUAT_PARAM_RESOURCE_BLOB;
 use crate::virtgpu_kumquat::defines::VIRTGPU_KUMQUAT_PARAM_SUPPORTED_CAPSET_IDS;
 
@@ -53,20 +44,13 @@ use crate::magma::traits::MagmaVendorQueryValue;
 #[repr(usize)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum VirtGpuFeature {
-    GpuRendering = 0,
-    CapsetQueryFix = 1,
-    ResourceBlob = 2,
-    HostVisible = 3,
-    CrossDevice = 4,
-    ContextInit = 5,
-    SupportedCapsetIds = 6,
-    ExplicitDebugName = 7,
-    FencePassing = 8,
-    CreateGuestHandle = 9,
+    ResourceBlob = 0,
+    ContextInit = 1,
+    SupportedCapsetIds = 2,
 }
 
 pub struct VirtGpuFeatures {
-    params: [VirtGpuParam; 10],
+    params: [VirtGpuParam; 3],
 }
 
 #[derive(Default, Clone, Debug)]
@@ -153,16 +137,9 @@ impl VirtGpuFeatures {
         F: FnMut(&mut VirtGpuParam),
     {
         let mut params = [
-            VirtGpuParam::new(VIRTGPU_KUMQUAT_PARAM_3D_FEATURES),
-            VirtGpuParam::new(VIRTGPU_KUMQUAT_PARAM_CAPSET_QUERY_FIX),
             VirtGpuParam::new(VIRTGPU_KUMQUAT_PARAM_RESOURCE_BLOB),
-            VirtGpuParam::new(VIRTGPU_KUMQUAT_PARAM_HOST_VISIBLE),
-            VirtGpuParam::new(VIRTGPU_KUMQUAT_PARAM_CROSS_DEVICE),
             VirtGpuParam::new(VIRTGPU_KUMQUAT_PARAM_CONTEXT_INIT),
             VirtGpuParam::new(VIRTGPU_KUMQUAT_PARAM_SUPPORTED_CAPSET_IDS),
-            VirtGpuParam::new(VIRTGPU_KUMQUAT_PARAM_EXPLICIT_DEBUG_NAME),
-            VirtGpuParam::new(VIRTGPU_KUMQUAT_PARAM_FENCE_PASSING),
-            VirtGpuParam::new(VIRTGPU_KUMQUAT_PARAM_CREATE_GUEST_HANDLE),
         ];
         for param in params.iter_mut() {
             query(param);
@@ -176,14 +153,6 @@ impl VirtGpuFeatures {
 
     pub fn support_capset(&self, capset_id: u32) -> bool {
         (self.params[VirtGpuFeature::SupportedCapsetIds as usize].value & (1 << capset_id)) != 0
-    }
-}
-
-impl std::ops::Index<VirtGpuFeature> for VirtGpuFeatures {
-    type Output = u64;
-
-    fn index(&self, feature: VirtGpuFeature) -> &u64 {
-        &self.params[feature as usize].value
     }
 }
 

@@ -37,7 +37,6 @@ use crate::magma::sys::linux::virtgpu::ioctl::virtgpu_wait;
 use crate::magma::sys::linux::LinuxDescriptor;
 use crate::magma::sys::linux::LinuxDeviceNode;
 use crate::magma::sys::linux::PlatformPhysicalDevice;
-use crate::magma::traits::AsVirtGpu;
 use crate::magma::traits::BackendBuffer;
 use crate::magma::traits::BackendPhysicalDevice;
 use crate::magma::virtgpu_shared::decode_capabilities;
@@ -109,7 +108,6 @@ pub fn virtgpu_enumerate_devices(
 }
 
 impl PlatformPhysicalDevice for DrmVirtioGpuPhysicalDevice {}
-impl AsVirtGpu for DrmVirtioGpuPhysicalDevice {}
 impl BackendPhysicalDevice for DrmVirtioGpuPhysicalDevice {}
 
 impl VirtioGpuPhysicalTransport for DrmVirtioGpuPhysicalDevice {

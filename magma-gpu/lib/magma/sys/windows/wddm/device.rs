@@ -31,7 +31,6 @@ use crate::magma::sys::windows::wddm::WindowsDevice;
 use crate::magma::sys::windows::wddm::WindowsPhysicalDevice;
 use crate::magma::sys::windows::Amd;
 use crate::magma::sys::windows::VendorPrivateData;
-use crate::magma::traits::AsVirtGpu;
 use crate::magma::traits::BackendAddressSpace;
 use crate::magma::traits::BackendBuffer;
 use crate::magma::traits::BackendDevice;
@@ -86,7 +85,7 @@ impl GenericPhysicalDevice for WddmAdapter {
     ) -> Result<Arc<dyn BackendDevice>> {
         let vendor_private_data = match info.vendor_id {
             MagmaVendorId::Amd => Box::new(Amd(())),
-            _ => todo!(),
+            _ => return Err(Error::Unimplemented),
         };
 
         let device = WddmDevice::new(self, vendor_private_data)?;
@@ -148,7 +147,6 @@ impl WindowsPhysicalDevice for WddmAdapter {
     }
 }
 
-impl AsVirtGpu for WddmAdapter {}
 impl BackendPhysicalDevice for WddmAdapter {}
 
 impl Drop for WddmAdapter {

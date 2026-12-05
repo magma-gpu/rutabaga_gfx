@@ -114,17 +114,21 @@ impl GenericAddressSpace for XeAddressSpace {
 
 impl BackendAddressSpace for XeAddressSpace {}
 
+#[derive(Clone, Copy, Debug)]
+pub struct XeMemConfig {
+    pub ip_ver_major: u16,
+    pub ip_ver_minor: u16,
+    pub has_vram: bool,
+    pub sysmem_instance: u16,
+    pub vram_instance: u16,
+}
+
 impl XeBuffer {
-    #[allow(clippy::too_many_arguments)]
     pub fn new(
         physical_device: Arc<dyn BackendPhysicalDevice>,
-        ip_ver_major: u16,
-        ip_ver_minor: u16,
+        config: &XeMemConfig,
         create_info: &MagmaCreateBufferInfo,
         mem_heaps: &[MagmaHeap],
-        has_vram: bool,
-        sysmem_instance: u16,
-        vram_instance: u16,
     ) -> Result<XeBuffer> {
         let fd = physical_device.as_fd().unwrap();
 
@@ -139,7 +143,12 @@ impl XeBuffer {
             flags |= DRM_XE_GEM_CREATE_FLAG_SCANOUT;
         }
 
-        let pat_index = determine_pat_index(ip_ver_major, ip_ver_minor, is_cached, is_scanout);
+        let pat_index = determine_pat_index(
+            config.ip_ver_major,
+            config.ip_ver_minor,
+            is_cached,
+            is_scanout,
+        );
         let cpu_caching = if is_cached {
             DRM_XE_GEM_CPU_CACHING_WB as u16
         } else {
@@ -153,15 +162,15 @@ impl XeBuffer {
             if (create_info.heap_mask & (1u32 << i)) == 0 {
                 continue;
             }
-            if !has_vram {
-                placement |= 1 << sysmem_instance;
+            if !config.has_vram {
+                placement |= 1 << config.sysmem_instance;
             } else if heap.is_device_local() {
-                placement |= 1 << vram_instance;
+                placement |= 1 << config.vram_instance;
                 if create_info.cache_mode.is_cpu_accessible() {
                     needs_visible_vram = true;
                 }
             } else {
-                placement |= 1 << sysmem_instance;
+                placement |= 1 << config.sysmem_instance;
             }
         }
         if needs_visible_vram {
@@ -188,14 +197,14 @@ impl XeBuffer {
 
     pub fn from_existing(
         physical_device: Arc<dyn BackendPhysicalDevice>,
-        ip_ver_major: u16,
-        ip_ver_minor: u16,
+        config: &XeMemConfig,
         gem_handle: u32,
         size: usize,
         map_info: Option<u32>,
         is_cached: bool,
     ) -> Result<XeBuffer> {
-        let pat_index = determine_pat_index(ip_ver_major, ip_ver_minor, is_cached, false);
+        let pat_index =
+            determine_pat_index(config.ip_ver_major, config.ip_ver_minor, is_cached, false);
         Ok(XeBuffer {
             physical_device,
             gem_handle,

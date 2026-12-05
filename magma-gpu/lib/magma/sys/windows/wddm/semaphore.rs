@@ -9,6 +9,7 @@ use crate::magma::traits::BackendDevice;
 use crate::magma::traits::BackendSemaphore;
 use crate::magma::traits::GenericSemaphore;
 
+#[allow(dead_code)]
 pub struct WddmSemaphore {
     handle: D3dkmtHandle,
     _device: Arc<dyn BackendDevice>,

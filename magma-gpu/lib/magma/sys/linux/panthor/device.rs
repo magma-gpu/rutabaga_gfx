@@ -36,7 +36,6 @@ use crate::magma::sys::linux::LinuxDeviceNode;
 use crate::magma::sys::linux::PlatformDevice;
 use crate::magma::sys::linux::PlatformPhysicalDevice;
 use crate::magma::traits::write_vendor_query_bytes;
-use crate::magma::traits::AsVirtGpu;
 use crate::magma::traits::BackendAddressSpace;
 use crate::magma::traits::BackendBuffer;
 use crate::magma::traits::BackendDevice;
@@ -51,7 +50,6 @@ use crate::magma::traits::MagmaVendorQueryValue;
 use crate::magma::vendor::arm::MagmaArmDeviceInfo;
 use crate::magma::vendor::arm::MAGMA_ARM_QUERY_DEVICE_INFO;
 
-#[allow(dead_code)]
 #[derive(Debug)]
 pub struct PanthorPhysicalDevice {
     node: LinuxDeviceNode,
@@ -66,7 +64,6 @@ pub struct Panthor {
     mem_heaps: Vec<MagmaHeap>,
 }
 
-#[allow(dead_code)]
 impl PanthorPhysicalDevice {
     pub fn new(path: PathBuf, descriptor: OwnedDescriptor) -> PanthorPhysicalDevice {
         let fd = descriptor.as_fd();
@@ -82,27 +79,10 @@ impl PanthorPhysicalDevice {
             timestamp_frequency,
         }
     }
-
-    pub fn gpu_info(&self) -> &drm_panthor_gpu_info {
-        &self.gpu_info
-    }
-
-    pub fn csif_info(&self) -> &drm_panthor_csif_info {
-        &self.csif_info
-    }
-
-    pub fn gpu_id(&self) -> u32 {
-        self.gpu_info.gpu_id
-    }
-
-    pub fn device_id(&self) -> u16 {
-        (self.gpu_info.gpu_id >> 12) as u16
-    }
 }
 
 impl PlatformPhysicalDevice for PanthorPhysicalDevice {}
 
-impl AsVirtGpu for PanthorPhysicalDevice {}
 impl BackendPhysicalDevice for PanthorPhysicalDevice {}
 
 impl GenericPhysicalDevice for PanthorPhysicalDevice {
