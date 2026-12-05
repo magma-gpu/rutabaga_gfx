@@ -515,14 +515,7 @@ fn probe_device_channel(handle: ZxHandle) -> Result<PhysicalDevice> {
     let mut dev_info = MagmaPhysicalDeviceInfo::default();
     physical_device.get_device_info(&mut dev_info)?;
     if let Ok(queue_families) = physical_device.get_queue_family_properties() {
-        dev_info.queue_family_count =
-            queue_families.len().min(dev_info.queue_families.len()) as u32;
-        for (i, qf) in queue_families.iter().enumerate() {
-            if i >= dev_info.queue_families.len() {
-                break;
-            }
-            dev_info.queue_families[i] = *qf;
-        }
+        dev_info.set_queue_families(&queue_families);
     }
     Ok(PhysicalDevice::new(physical_device, dev_info))
 }

@@ -30,6 +30,14 @@ pub const MAGMA_VENDOR_ID_MALI: u16 = 0x13B5;
 pub const MAGMA_VENDOR_ID_QCOM: u16 = 0x5413;
 pub const MAGMA_VENDOR_ID_VIRTGPU: u16 = 0x1AF4;
 
+impl MagmaPhysicalDeviceInfo {
+    pub fn set_queue_families(&mut self, queue_families: &[MagmaQueueFamilyProperties]) {
+        let count = queue_families.len().min(self.queue_families.len());
+        self.queue_family_count = count as u32;
+        self.queue_families[..count].copy_from_slice(&queue_families[..count]);
+    }
+}
+
 impl MagmaHeap {
     pub fn is_device_local(&self) -> bool {
         self.heap_flags.contains(MagmaHeapFlag::DeviceLocalBit)

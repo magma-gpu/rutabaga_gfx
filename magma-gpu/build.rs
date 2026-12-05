@@ -45,6 +45,17 @@ fn generate_linux_bindgen(source_dir: PathBuf, out_dir: PathBuf) {
     let panthor_drm_header = format!("{}/lib/magma/headers/panthor_drm.h", source_dir.display());
     let kgsl_header = format!("{}/lib/magma/headers/msm_kgsl.h", source_dir.display());
 
+    for header in [
+        &drm_header,
+        &xe_drm_header,
+        &amdgpu_drm_header,
+        &virtgpu_drm_header,
+        &panthor_drm_header,
+        &kgsl_header,
+    ] {
+        println!("cargo::rerun-if-changed={header}");
+    }
+
     bindgen::Builder::default()
         .header(drm_header)
         .derive_default(true)
@@ -168,7 +179,7 @@ fn main() {
     );
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR should always be set"));
 
-    if target_os.as_str() == "linux" {
+    if matches!(target_os.as_str(), "linux" | "android") {
         generate_linux_bindgen(source_dir, out_dir)
     }
 }

@@ -59,8 +59,11 @@ pub fn enumerate_devices(
     let mut devices: Vec<PhysicalDevice> = Vec::new();
     let adapters = device::enumerate_adapters()?;
 
-    for (adapter, info) in adapters {
+    for (adapter, mut info) in adapters {
         let physical_device: Arc<dyn BackendPhysicalDevice> = Arc::new(adapter);
+        if let Ok(queue_families) = physical_device.get_queue_family_properties() {
+            info.set_queue_families(&queue_families);
+        }
         devices.push(PhysicalDevice::new(physical_device, info));
     }
 
