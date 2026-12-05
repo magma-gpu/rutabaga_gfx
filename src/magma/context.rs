@@ -42,7 +42,7 @@ use crate::RutabagaIovec;
 pub struct MagmaVirtioGpuContext {
     _context_name: Option<String>,
     context_resources: ContextResources,
-    _fence_handler: RutabagaFenceHandler,
+    fence_handler: RutabagaFenceHandler,
     device_state: Arc<MagmaDeviceState>,
     rings: Mutex<Map<u32, Arc<MagmaRingChannel>>>,
     pool: Arc<MagmaVirtioGpuThreadPool>,
@@ -60,7 +60,7 @@ impl MagmaVirtioGpuContext {
         MagmaVirtioGpuContext {
             _context_name: context_name.map(String::from),
             context_resources: Arc::new(Mutex::new(Default::default())),
-            _fence_handler: fence_handler,
+            fence_handler,
             device_state: Arc::new(MagmaDeviceState::new(
                 physical_devices,
                 Arc::downgrade(&pool),
@@ -300,7 +300,7 @@ impl RutabagaContext for MagmaVirtioGpuContext {
         if ring_idx == 0 {
             self.drain_ring(0);
 
-            self._fence_handler.call(fence);
+            self.fence_handler.call(fence);
             return Ok(None);
         }
 
@@ -324,7 +324,7 @@ impl RutabagaContext for MagmaVirtioGpuContext {
                 Ok(None)
             }
         } else {
-            self._fence_handler.call(fence);
+            self.fence_handler.call(fence);
             Ok(None)
         }
     }
