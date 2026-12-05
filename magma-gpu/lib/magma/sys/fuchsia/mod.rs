@@ -10,5 +10,4 @@ mod semaphore;
 pub trait PlatformDevice {}
 pub trait PlatformPhysicalDevice {}
 
-pub use device::count_devices;
 pub use device::enumerate_devices;

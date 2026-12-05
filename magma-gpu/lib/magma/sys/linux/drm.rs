@@ -211,7 +211,7 @@ impl Drop for DrmSemaphore {
 /// Converts a Magma relative timeout in nanoseconds (`0` = non-blocking poll,
 /// `MAGMA_TIMEOUT_INFINITE` = infinite) into a signed absolute `CLOCK_MONOTONIC`
 /// deadline suitable for `DRM_IOCTL_SYNCOBJ_{WAIT,TIMELINE_WAIT}`.
-pub(crate) fn relative_timeout_to_drm_abs_ns(rel_timeout_ns: u64) -> i64 {
+pub fn relative_timeout_to_drm_abs_ns(rel_timeout_ns: u64) -> i64 {
     if rel_timeout_ns == 0 {
         return 0;
     }

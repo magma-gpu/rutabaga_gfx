@@ -3,7 +3,6 @@
 
 use std::collections::BTreeMap;
 use std::ffi::c_void;
-use std::mem::ManuallyDrop;
 use std::ptr::null_mut;
 use std::sync::atomic::AtomicU32;
 use std::sync::atomic::Ordering;
@@ -35,7 +34,6 @@ use crate::magma::defines::MagmaSyncProperties;
 use crate::magma::defines::MagmaTimestampProperties;
 use crate::magma::defines::MAGMA_BUS_TYPE_PCI;
 use crate::magma::defines::MAGMA_VENDOR_ID_INTEL;
-use crate::magma::device::matches_enumerate_info;
 use crate::magma::device::PhysicalDevice;
 use crate::magma::error::Error;
 use crate::magma::error::Result;
@@ -514,18 +512,11 @@ fn open_devices_in_dir(dir_channel: zx_handle_t) -> Result<Vec<ZxHandle>> {
     Ok(channels)
 }
 
-fn probe_device_channel(
-    dev_channel: zx_handle_t,
-    filter: Option<&MagmaEnumeratePhysicalDevicesInfo>,
-) -> Result<Option<MagmaPhysicalDeviceInfo>> {
-    // Borrow the channel without closing it on drop.
-    let probe = ManuallyDrop::new(FuchsiaPhysicalDevice::new(ZxHandle::new(dev_channel)));
+fn probe_device_channel(handle: ZxHandle) -> Result<PhysicalDevice> {
+    let physical_device = Arc::new(FuchsiaPhysicalDevice::new(handle));
     let mut dev_info = MagmaPhysicalDeviceInfo::default();
-    probe.get_device_info(&mut dev_info)?;
-    if !matches_enumerate_info(&dev_info, filter) {
-        return Ok(None);
-    }
-    if let Ok(queue_families) = probe.get_queue_family_properties() {
+    physical_device.get_device_info(&mut dev_info)?;
+    if let Ok(queue_families) = physical_device.get_queue_family_properties() {
         dev_info.queue_family_count =
             queue_families.len().min(dev_info.queue_families.len()) as u32;
         for (i, qf) in queue_families.iter().enumerate() {
@@ -535,20 +526,7 @@ fn probe_device_channel(
             dev_info.queue_families[i] = *qf;
         }
     }
-    Ok(Some(dev_info))
-}
-
-pub fn count_devices(info: Option<&MagmaEnumeratePhysicalDevicesInfo>) -> Result<usize> {
-    let fuchsia_info = get_fuchsia_enumerate_info(info)?;
-
-    let channels = open_devices_in_dir(fuchsia_info.directory_channel)?;
-    let mut count = 0;
-    for handle in channels {
-        if let Ok(Some(_)) = probe_device_channel(handle.raw(), info) {
-            count += 1;
-        }
-    }
-    Ok(count)
+    Ok(PhysicalDevice::new(physical_device, dev_info))
 }
 
 pub fn enumerate_devices(
@@ -559,11 +537,9 @@ pub fn enumerate_devices(
     let channels = open_devices_in_dir(fuchsia_info.directory_channel)?;
     let mut devices = Vec::new();
     for handle in channels {
-        let Ok(Some(dev_info)) = probe_device_channel(handle.raw(), info) else {
-            continue;
-        };
-        let physical_device = Arc::new(FuchsiaPhysicalDevice::new(handle));
-        devices.push(PhysicalDevice::new(physical_device, dev_info));
+        if let Ok(device) = probe_device_channel(handle) {
+            devices.push(device);
+        }
     }
 
     Ok(devices)

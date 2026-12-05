@@ -28,8 +28,6 @@ use crate::magma::memory::AddressSpace;
 use crate::magma::memory::Buffer;
 use crate::magma::queue::Queue;
 use crate::magma::semaphore::Semaphore;
-#[cfg(target_os = "fuchsia")]
-use crate::magma::sys::platform::count_devices as platform_count_devices;
 use crate::magma::sys::platform::enumerate_devices as platform_enumerate_devices;
 use crate::magma::traits::BackendDevice;
 use crate::magma::traits::BackendPhysicalDevice;
@@ -62,9 +60,7 @@ pub fn parse_enumerate_info(bytes: &[u8]) -> Result<MagmaEnumeratePhysicalDevice
     Ok(parsed)
 }
 
-pub(crate) fn validate_enumerate_info(
-    info: Option<&MagmaEnumeratePhysicalDevicesInfo>,
-) -> Result<()> {
+fn validate_enumerate_info(info: Option<&MagmaEnumeratePhysicalDevicesInfo>) -> Result<()> {
     if let Some(info) = info {
         if info.header.stype != 0
             && info.header.stype != MAGMA_STRUCTURE_TYPE_ENUMERATE_PHYSICAL_DEVICES_INFO
@@ -78,7 +74,7 @@ pub(crate) fn validate_enumerate_info(
     Ok(())
 }
 
-pub(crate) fn matches_enumerate_info(
+fn matches_enumerate_info(
     dev_info: &MagmaPhysicalDeviceInfo,
     info: Option<&MagmaEnumeratePhysicalDevicesInfo>,
 ) -> bool {
@@ -113,18 +109,6 @@ pub fn enumerate_devices(
 }
 
 pub fn count_devices(info: Option<&MagmaEnumeratePhysicalDevicesInfo>) -> Result<usize> {
-    validate_enumerate_info(info)?;
-    if let Some(info) = info {
-        if !info.device_types.is_empty() && !info.device_types.contains(MagmaDeviceType::Gpu) {
-            return Ok(0);
-        }
-    }
-
-    #[cfg(target_os = "fuchsia")]
-    if std::env::var(VIRTGPU_KUMQUAT_ENABLED).is_err() {
-        return platform_count_devices(info);
-    }
-
     enumerate_devices(info).map(|devices| devices.len())
 }
 
