@@ -22,6 +22,7 @@ use crate::util::OwnedDescriptor;
 use crate::util::MAGMA_GPU_HANDLE_TYPE_MEM_DMABUF;
 use libc::O_CLOEXEC;
 use libc::O_RDWR;
+use log::debug;
 use log::error;
 use rustix::fs::major;
 use rustix::fs::minor;
@@ -296,6 +297,105 @@ fn parse_hex_u16(s: &str) -> Result<u16> {
     Ok(u16::from_str_radix(valid_str, 16)?)
 }
 
+fn probe_drm_render_node(path: PathBuf) -> Result<Vec<PhysicalDevice>> {
+    let statbuf = stat(&path)?;
+    let maj = major(statbuf.st_rdev);
+    let min = minor(statbuf.st_rdev);
+
+    let pci_device_dir = format!("/sys/dev/char/{maj}:{min}/device");
+    let pci_subsystem_dir = format!("{pci_device_dir}/subsystem");
+    let Ok(subsystem) = readlink(Path::new(&pci_subsystem_dir), Vec::new()) else {
+        return Ok(Vec::new());
+    };
+
+    // If not valid UTF-8, assume not PCI.
+    let is_pci_subsystem = subsystem
+        .to_str()
+        .map(|s| s.contains("/pci"))
+        .unwrap_or(false);
+    if !is_pci_subsystem {
+        return Ok(Vec::new());
+    }
+
+    let mut info = MagmaPhysicalDeviceInfo {
+        bus_type: MAGMA_BUS_TYPE_PCI,
+        ..Default::default()
+    };
+    for attr in PCI_ATTRS {
+        let attr_path = format!("{pci_device_dir}/{attr}");
+        let mut file = File::open(attr_path)?;
+        let mut hex_string = String::new();
+        file.read_to_string(&mut hex_string)?;
+
+        match attr {
+            "revision" => info.pci_bus_info.revision_id = parse_hex_u16(&hex_string)?.try_into()?,
+            "vendor" => {
+                let vendor_u16 = parse_hex_u16(&hex_string)?;
+                let Ok(vendor_id) = TryFromBytes::try_read_from_bytes(&vendor_u16.to_ne_bytes())
+                else {
+                    debug!(
+                        "Skipping DRM render node {} with unsupported vendor 0x{vendor_u16:04x}",
+                        path.display()
+                    );
+                    return Ok(Vec::new());
+                };
+                info.vendor_id = vendor_id;
+            }
+            "device" => info.device_id = parse_hex_u16(&hex_string)?,
+            "subsystem_vendor" => info.pci_bus_info.subvendor_id = parse_hex_u16(&hex_string)?,
+            "subsystem_device" => info.pci_bus_info.subdevice_id = parse_hex_u16(&hex_string)?,
+            _ => {}
+        }
+    }
+
+    let uevent_path = format!("{pci_device_dir}/uevent");
+    if let Ok(text) = std::fs::read_to_string(uevent_path) {
+        for line in text.lines() {
+            if line.contains("PCI_SLOT_NAME") {
+                let v: Vec<&str> = line.split(&['=', ':', '.'][..]).collect();
+                if v.len() >= 5 {
+                    info.pci_bus_info.domain = u16::from_str_radix(v[1], 16)?;
+                    info.pci_bus_info.bus = u8::from_str_radix(v[2], 16)?;
+                    info.pci_bus_info.device = u8::from_str_radix(v[3], 16)?;
+                    info.pci_bus_info.function = u8::from_str_radix(v[4], 16)?;
+                }
+            }
+        }
+    }
+
+    let descriptor: OwnedDescriptor = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&path)?
+        .into();
+
+    let name = get_drm_device_name(&descriptor)?;
+    let physical_devices: Vec<Arc<dyn BackendPhysicalDevice>> = match name.as_str() {
+        "amdgpu" => vec![Arc::new(AmdGpuPhysicalDevice::new(path, descriptor)?)],
+        "xe" => vec![Arc::new(XePhysicalDevice::new(path, descriptor))],
+        "panthor" => vec![Arc::new(PanthorPhysicalDevice::new(path, descriptor))],
+        "virtio_gpu" => virtgpu_enumerate_devices(descriptor, &path)?,
+        _ => {
+            debug!(
+                "Skipping DRM render node {} with unsupported driver '{name}'",
+                path.display()
+            );
+            return Ok(Vec::new());
+        }
+    };
+
+    let mut devices = Vec::with_capacity(physical_devices.len());
+    for physical_device in physical_devices {
+        let mut info = info;
+        physical_device.get_device_info(&mut info)?;
+        let queue_families = physical_device.get_queue_family_properties()?;
+        info.set_queue_families(&queue_families);
+        devices.push(PhysicalDevice::new(physical_device, info));
+    }
+
+    Ok(devices)
+}
+
 fn enumerate_drm_devices() -> Result<Vec<PhysicalDevice>> {
     let mut devices: Vec<PhysicalDevice> = Vec::new();
     let dir_fd = match open(
@@ -309,105 +409,16 @@ fn enumerate_drm_devices() -> Result<Vec<PhysicalDevice>> {
 
     let dir = Dir::new(dir_fd)?;
     for entry in dir.flatten() {
-        let filename = entry.file_name().to_str()?;
-        if filename.contains(DRM_RENDER_MINOR_NAME) {
-            let path = Path::new(DRM_DIR_NAME).join(filename);
-            let statbuf = stat(&path)?;
-
-            let maj = major(statbuf.st_rdev);
-            let min = minor(statbuf.st_rdev);
-
-            let pci_device_dir = format!("/sys/dev/char/{maj}:{min}/device");
-            let pci_subsystem_dir = format!("{pci_device_dir}/subsystem");
-            let subsystem_path = Path::new(&pci_subsystem_dir);
-            let subsystem = readlink(subsystem_path, Vec::new())?;
-
-            // If not valid UTF-8, assume not PCI
-            let is_pci_subsystem = subsystem
-                .to_str()
-                .map(|s| s.contains("/pci"))
-                .unwrap_or(false);
-
-            if !is_pci_subsystem {
-                continue;
-            }
-
-            let mut info = MagmaPhysicalDeviceInfo {
-                bus_type: MAGMA_BUS_TYPE_PCI,
-                ..Default::default()
-            };
-            for attr in PCI_ATTRS {
-                let attr_path = format!("{pci_device_dir}/{attr}");
-                let mut file = File::open(attr_path)?;
-                let mut hex_string = String::new();
-                file.read_to_string(&mut hex_string)?;
-
-                match attr {
-                    "revision" => {
-                        info.pci_bus_info.revision_id = parse_hex_u16(&hex_string)?.try_into()?
-                    }
-                    "vendor" => {
-                        let vendor_u16 = parse_hex_u16(&hex_string)?;
-                        info.vendor_id =
-                            TryFromBytes::try_read_from_bytes(&vendor_u16.to_ne_bytes())
-                                .map_err(|_| Error::Unimplemented)?;
-                    }
-                    "device" => info.device_id = parse_hex_u16(&hex_string)?,
-                    "subsystem_vendor" => {
-                        info.pci_bus_info.subvendor_id = parse_hex_u16(&hex_string)?
-                    }
-                    "subsystem_device" => {
-                        info.pci_bus_info.subdevice_id = parse_hex_u16(&hex_string)?
-                    }
-                    _ => {}
-                }
-            }
-
-            let uevent_path = format!("{pci_device_dir}/uevent");
-            if let Ok(text) = std::fs::read_to_string(uevent_path) {
-                for line in text.lines() {
-                    if line.contains("PCI_SLOT_NAME") {
-                        let v: Vec<&str> = line.split(&['=', ':', '.'][..]).collect();
-                        if v.len() >= 5 {
-                            info.pci_bus_info.domain = u16::from_str_radix(v[1], 16)?;
-                            info.pci_bus_info.bus = u8::from_str_radix(v[2], 16)?;
-                            info.pci_bus_info.device = u8::from_str_radix(v[3], 16)?;
-                            info.pci_bus_info.function = u8::from_str_radix(v[4], 16)?;
-                        }
-                    }
-                }
-            }
-
-            let descriptor: OwnedDescriptor = OpenOptions::new()
-                .read(true)
-                .write(true)
-                .open(path.clone())?
-                .into();
-
-            let name = get_drm_device_name(&descriptor)?;
-            let physical_devices: Vec<Arc<dyn BackendPhysicalDevice>> = match name.as_str() {
-                "amdgpu" => vec![Arc::new(AmdGpuPhysicalDevice::new(path, descriptor)?)],
-                "xe" => vec![Arc::new(XePhysicalDevice::new(path, descriptor))],
-                "panthor" => vec![Arc::new(PanthorPhysicalDevice::new(path, descriptor))],
-                "virtio_gpu" => virtgpu_enumerate_devices(descriptor, &path)?,
-                _ => return Err(Error::Unimplemented),
-            };
-
-            for physical_device in physical_devices {
-                let mut info = info;
-                physical_device.get_device_info(&mut info)?;
-                let queue_families = physical_device.get_queue_family_properties()?;
-                info.queue_family_count =
-                    queue_families.len().min(info.queue_families.len()) as u32;
-                for (i, qf) in queue_families.iter().enumerate() {
-                    if i >= info.queue_families.len() {
-                        break;
-                    }
-                    info.queue_families[i] = *qf;
-                }
-
-                devices.push(PhysicalDevice::new(physical_device, info));
-            }
+        let Ok(filename) = entry.file_name().to_str() else {
+            continue;
+        };
+        if !filename.contains(DRM_RENDER_MINOR_NAME) {
+            continue;
+        }
+        let path = Path::new(DRM_DIR_NAME).join(filename);
+        match probe_drm_render_node(path) {
+            Ok(mut node_devices) => devices.append(&mut node_devices),
+            Err(e) => debug!("Skipping DRM render node {filename}: {e}"),
         }
     }
 
@@ -430,14 +441,7 @@ fn enumerate_downstream_devices() -> Result<Vec<PhysicalDevice>> {
                     ..Default::default()
                 };
                 if let Ok(queue_families) = kgsl_device.get_queue_family_properties() {
-                    info.queue_family_count =
-                        queue_families.len().min(info.queue_families.len()) as u32;
-                    for (i, qf) in queue_families.iter().enumerate() {
-                        if i >= info.queue_families.len() {
-                            break;
-                        }
-                        info.queue_families[i] = *qf;
-                    }
+                    info.set_queue_families(&queue_families);
                 }
                 let physical_device: Arc<dyn BackendPhysicalDevice> = kgsl_device;
                 devices.push(PhysicalDevice::new(physical_device, info));
