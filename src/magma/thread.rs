@@ -8,6 +8,8 @@ use std::sync::Condvar;
 use std::sync::Mutex;
 use std::thread;
 
+use log::error;
+
 use crate::magma::device_state::MagmaDeviceState;
 use crate::magma::dispatcher::MagmaDispatcher;
 use magma_gpu::magma::decoder::decode;
@@ -146,7 +148,7 @@ impl MagmaVirtioGpuThreadPool {
                             }
                             Ok(None) => {}
                             Err(err) => {
-                                eprintln!(
+                                error!(
                                     "Magma ring {} command failed after decode: {err:?}",
                                     channel.ring_idx
                                 );

@@ -5,6 +5,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::thread;
 
+use log::error;
+
 use magma_gpu::util::{
     create_event_pair, AsBorrowedDescriptor, EventSignaler, Handle as MagmaGpuHandle, WaitContext,
     WaitTimeout,
@@ -63,7 +65,7 @@ impl MagmaVirtioGpuSyncThread {
                             for (fence, handle) in st.pending_fences.drain(..) {
                                 let fence_id = fence.fence_id;
                                 if let Err(e) = wait_ctx.add(fence_id, &handle.os_handle) {
-                                    eprintln!("Failed to add fence to wait_ctx: {e:?}");
+                                    error!("Failed to add fence to wait_ctx: {e:?}");
                                     fence_handler.call(fence);
                                 } else {
                                     active_fences.insert(fence_id, (fence, handle));
