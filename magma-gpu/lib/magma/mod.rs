@@ -18,7 +18,6 @@ pub mod encoder;
 pub mod protocol;
 pub mod ring;
 
-pub use defines::resolve_buffer_heaps;
 pub use defines::MagmaHandle;
 pub use defines::MagmaHeap;
 pub use defines::MagmaHeapBudget;

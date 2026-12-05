@@ -8,7 +8,6 @@ use crate::util::Handle as MagmaGpuHandle;
 use crate::util::MappedRegion;
 use log::error;
 
-use crate::magma::defines::resolve_buffer_heaps;
 use crate::magma::defines::MagmaBufferFlag;
 use crate::magma::defines::MagmaCreateBufferInfo;
 use crate::magma::defines::MagmaHeap;
@@ -128,7 +127,6 @@ impl XeBuffer {
         vram_instance: u16,
     ) -> Result<XeBuffer> {
         let fd = physical_device.as_fd().unwrap();
-        let resolved_heaps = resolve_buffer_heaps(mem_heaps, create_info)?;
 
         let is_scanout = create_info.flags.contains(MagmaBufferFlag::Scanout);
         let is_cached = create_info.cache_mode.is_cached();
@@ -152,7 +150,7 @@ impl XeBuffer {
         let mut placement = 0u32;
         let mut needs_visible_vram = false;
         for (i, heap) in mem_heaps.iter().enumerate() {
-            if (resolved_heaps & (1u32 << i)) == 0 {
+            if (create_info.heap_mask & (1u32 << i)) == 0 {
                 continue;
             }
             if !has_vram {

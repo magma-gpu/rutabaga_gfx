@@ -10,7 +10,6 @@ use zerocopy::IntoBytes;
 use crate::util::Handle as MagmaGpuHandle;
 use crate::util::OwnedDescriptor;
 
-use crate::magma::defines::resolve_buffer_heaps;
 use crate::magma::defines::MagmaAddressSpaceProperties;
 use crate::magma::defines::MagmaCreateBufferInfo;
 use crate::magma::defines::MagmaCreateQueueInfo;
@@ -258,17 +257,13 @@ impl GenericDevice for Panthor {
         self: Arc<Panthor>,
         create_info: &MagmaCreateBufferInfo,
     ) -> Result<Arc<dyn BackendBuffer>> {
-        let buf = PanthorBuffer::new(self.physical_device.clone(), create_info, &self.mem_heaps)?;
+        let buf = PanthorBuffer::new(self.physical_device.clone(), create_info)?;
         let buf: Arc<dyn BackendBuffer> = Arc::new(buf);
         self.physical_device.register_buffer(&buf);
         Ok(buf)
     }
 
     fn import(self: Arc<Panthor>, info: MagmaImportBufferInfo) -> Result<Arc<dyn BackendBuffer>> {
-        if info.create_info.size == 0 {
-            return Err(Error::InvalidArgs);
-        }
-        let _resolved_heaps = resolve_buffer_heaps(&self.mem_heaps, &info.create_info)?;
         let size: usize = info.create_info.size.try_into()?;
         let gem_handle = self.physical_device.import(info.handle)?;
         if let Some(existing) = self.physical_device.find_buffer(gem_handle) {

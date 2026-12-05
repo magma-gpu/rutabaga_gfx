@@ -15,7 +15,6 @@ use log::error;
 use zerocopy::IntoBytes;
 use zerocopy::TryFromBytes;
 
-use crate::magma::defines::resolve_buffer_heaps;
 use crate::magma::defines::MagmaAddressSpaceProperties;
 use crate::magma::defines::MagmaBufferFlag;
 use crate::magma::defines::MagmaCacheMode;
@@ -440,15 +439,11 @@ impl GenericDevice for FuchsiaDevice {
         self: Arc<Self>,
         create_info: &MagmaCreateBufferInfo,
     ) -> Result<Arc<dyn BackendBuffer>> {
-        let buf = FuchsiaBuffer::new(self.connection.clone(), create_info, &self.mem_heaps)?;
+        let buf = FuchsiaBuffer::new(self.connection.clone(), create_info)?;
         Ok(Arc::new(buf))
     }
 
     fn import(self: Arc<Self>, info: MagmaImportBufferInfo) -> Result<Arc<dyn BackendBuffer>> {
-        if info.create_info.size == 0 {
-            return Err(Error::InvalidArgs);
-        }
-        let _resolved_heaps = resolve_buffer_heaps(&self.mem_heaps, &info.create_info)?;
         let vmo_raw = info.handle.os_handle.into_raw_descriptor() as zx_handle_t;
         if vmo_raw == ZX_HANDLE_INVALID {
             return Err(Error::InvalidArgs);

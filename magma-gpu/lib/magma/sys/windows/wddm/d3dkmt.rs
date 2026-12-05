@@ -300,13 +300,12 @@ pub fn create_allocation(
     device_handle: D3dkmtHandle,
     vendor_private_data: &dyn VendorPrivateData,
     create_info: &MagmaCreateBufferInfo,
-    resolved_heaps: u32,
     mem_heaps: &[MagmaHeap],
 ) -> Result<D3dkmtHandle> {
     let flags: D3DKMT_CREATEALLOCATIONFLAGS = Default::default();
     let mut create_allocation: Vec<u32> = vendor_private_data.createallocation_pdata();
     let mut allocationinfo2: Vec<u32> =
-        vendor_private_data.allocationinfo2_pdata(create_info, resolved_heaps, mem_heaps);
+        vendor_private_data.allocationinfo2_pdata(create_info, mem_heaps);
 
     let size_create_allocation: usize = create_allocation.len() * size_of::<u32>();
     let size_allocationinfo2: usize = allocationinfo2.len() * size_of::<u32>();

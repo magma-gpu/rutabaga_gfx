@@ -6,11 +6,9 @@ use std::ptr::null_mut;
 use std::sync::Arc;
 use std::sync::Mutex;
 
-use crate::magma::defines::resolve_buffer_heaps;
 use crate::magma::defines::MagmaBufferFlag;
 use crate::magma::defines::MagmaCacheMode;
 use crate::magma::defines::MagmaCreateBufferInfo;
-use crate::magma::defines::MagmaHeap;
 use crate::magma::defines::MagmaMappedMemoryRange;
 use crate::magma::error::Error;
 use crate::magma::error::Result;
@@ -213,9 +211,7 @@ impl FuchsiaBuffer {
     pub fn new(
         connection: Arc<PrimaryConnection>,
         create_info: &MagmaCreateBufferInfo,
-        mem_heaps: &[MagmaHeap],
     ) -> Result<Self> {
-        let _resolved_heaps = resolve_buffer_heaps(mem_heaps, create_info)?;
         let is_scanout = create_info.flags.contains(MagmaBufferFlag::Scanout);
         if is_scanout && create_info.cache_mode.is_cached() {
             return Err(Error::InvalidArgs);

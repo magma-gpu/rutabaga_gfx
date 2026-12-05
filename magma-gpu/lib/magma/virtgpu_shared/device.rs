@@ -10,7 +10,6 @@ use std::sync::Mutex;
 use crate::util::MappedRegion;
 use zerocopy::IntoBytes;
 
-use crate::magma::defines::resolve_buffer_heaps;
 use crate::magma::defines::MagmaCreateBufferInfo;
 use crate::magma::defines::MagmaCreateQueueInfo;
 use crate::magma::defines::MagmaImportBufferInfo;
@@ -261,8 +260,6 @@ impl<T: VirtioGpuTransport> GenericDevice for VirtioGpu<T> {
         self: Arc<VirtioGpu<T>>,
         create_info: &MagmaCreateBufferInfo,
     ) -> Result<Arc<dyn BackendBuffer>> {
-        let _resolved_heaps =
-            resolve_buffer_heaps(&self.transport.device().memory_heaps, create_info)?;
         let object_id = self.transport.next_object_id();
         let map_info = create_info.cache_mode.map_info();
 
@@ -301,11 +298,6 @@ impl<T: VirtioGpuTransport> GenericDevice for VirtioGpu<T> {
         self: Arc<VirtioGpu<T>>,
         info: MagmaImportBufferInfo,
     ) -> Result<Arc<dyn BackendBuffer>> {
-        if info.create_info.size == 0 {
-            return Err(Error::InvalidArgs);
-        }
-        let _resolved_heaps =
-            resolve_buffer_heaps(&self.transport.device().memory_heaps, &info.create_info)?;
         let (bo_handle, res_handle, _imported_size) = self.transport.import_blob(info.handle)?;
         if let Some(existing) = self.transport.find_buffer(bo_handle) {
             return Ok(existing);

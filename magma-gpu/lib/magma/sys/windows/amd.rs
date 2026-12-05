@@ -54,14 +54,13 @@ impl VendorPrivateData for Amd {
     fn allocationinfo2_pdata(
         &self,
         create_info: &MagmaCreateBufferInfo,
-        resolved_heaps: u32,
         mem_heaps: &[MagmaHeap],
     ) -> Vec<u32> {
         let mut alloc_pdata = AMD_ALLOC_PDATA;
         let is_device_local = mem_heaps
             .iter()
             .enumerate()
-            .any(|(i, h)| (resolved_heaps & (1u32 << i)) != 0 && h.is_device_local());
+            .any(|(i, h)| (create_info.heap_mask & (1u32 << i)) != 0 && h.is_device_local());
 
         // FIXME: gpu_info.pte_fragment_size, alignment
         // Need GPU topology crate

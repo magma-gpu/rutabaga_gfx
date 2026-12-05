@@ -8,7 +8,6 @@ use crate::util::Handle as MagmaGpuHandle;
 use crate::util::MappedRegion;
 use crate::util::RawMapping;
 
-use crate::magma::defines::resolve_buffer_heaps;
 use crate::magma::defines::MagmaCreateBufferInfo;
 use crate::magma::defines::MagmaHeap;
 use crate::magma::defines::MagmaMappedMemoryRange;
@@ -72,13 +71,11 @@ impl WddmBuffer {
         create_info: &MagmaCreateBufferInfo,
         mem_heaps: &[MagmaHeap],
     ) -> Result<WddmBuffer> {
-        let resolved_heaps = resolve_buffer_heaps(mem_heaps, create_info)?;
         let vendor_private_data = device.vendor_private_data().unwrap();
         let handle = d3dkmt::create_allocation(
             device.as_wddm_handle(),
             vendor_private_data,
             create_info,
-            resolved_heaps,
             mem_heaps,
         )?;
         let map_info = create_info.cache_mode.map_info();
