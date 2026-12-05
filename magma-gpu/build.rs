@@ -38,12 +38,12 @@ fn add_zerocopy_derives(
 fn generate_linux_bindgen(source_dir: PathBuf, out_dir: PathBuf) {
     println!("cargo::rerun-if-changed=build.rs");
 
-    let drm_header = format!("{}/magma/headers/drm.h", source_dir.display());
-    let xe_drm_header = format!("{}/magma/headers/xe_drm.h", source_dir.display());
-    let amdgpu_drm_header = format!("{}/magma/headers/amdgpu_drm.h", source_dir.display());
-    let virtgpu_drm_header = format!("{}/magma/headers/virtgpu_drm.h", source_dir.display());
-    let panthor_drm_header = format!("{}/magma/headers/panthor_drm.h", source_dir.display());
-    let kgsl_header = format!("{}/magma/headers/msm_kgsl.h", source_dir.display());
+    let drm_header = format!("{}/lib/magma/headers/drm.h", source_dir.display());
+    let xe_drm_header = format!("{}/lib/magma/headers/xe_drm.h", source_dir.display());
+    let amdgpu_drm_header = format!("{}/lib/magma/headers/amdgpu_drm.h", source_dir.display());
+    let virtgpu_drm_header = format!("{}/lib/magma/headers/virtgpu_drm.h", source_dir.display());
+    let panthor_drm_header = format!("{}/lib/magma/headers/panthor_drm.h", source_dir.display());
+    let kgsl_header = format!("{}/lib/magma/headers/msm_kgsl.h", source_dir.display());
 
     bindgen::Builder::default()
         .header(drm_header)
