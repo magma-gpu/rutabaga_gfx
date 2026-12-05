@@ -11,7 +11,6 @@ use zerocopy::IntoBytes;
 use crate::util::Handle as MagmaGpuHandle;
 use crate::util::OwnedDescriptor;
 
-use crate::magma::defines::resolve_buffer_heaps;
 use crate::magma::defines::MagmaAddressSpaceProperties;
 use crate::magma::defines::MagmaBufferFlag;
 use crate::magma::defines::MagmaCacheMode;
@@ -343,10 +342,6 @@ impl GenericDevice for AmdGpu {
     }
 
     fn import(self: Arc<AmdGpu>, info: MagmaImportBufferInfo) -> Result<Arc<dyn BackendBuffer>> {
-        if info.create_info.size == 0 {
-            return Err(Error::InvalidArgs);
-        }
-        let _resolved_heaps = resolve_buffer_heaps(&self.mem_heaps, &info.create_info)?;
         let map_info = info.create_info.cache_mode.map_info();
         let size: usize = info.create_info.size.try_into()?;
         let gem_handle = self.physical_device.import(info.handle)?;

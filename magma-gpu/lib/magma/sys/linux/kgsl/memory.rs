@@ -4,9 +4,7 @@
 use std::os::fd::AsFd;
 use std::sync::Arc;
 
-use crate::magma::defines::resolve_buffer_heaps;
 use crate::magma::defines::MagmaCreateBufferInfo;
-use crate::magma::defines::MagmaHeap;
 use crate::magma::defines::MagmaMappedMemoryRange;
 use crate::magma::error::Error;
 use crate::magma::error::Result;
@@ -134,9 +132,7 @@ impl KgslBuffer {
     pub fn new(
         physical_device: Arc<dyn BackendPhysicalDevice>,
         create_info: &MagmaCreateBufferInfo,
-        mem_heaps: &[MagmaHeap],
     ) -> Result<KgslBuffer> {
-        let _resolved_heaps = resolve_buffer_heaps(mem_heaps, create_info)?;
         let fd = physical_device.as_fd().unwrap();
 
         if let Ok(dmabuf_fd) = ioctl::dma_heap_alloc(create_info.size) {

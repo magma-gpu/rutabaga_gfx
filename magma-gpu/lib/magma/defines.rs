@@ -14,8 +14,6 @@ use crate::util::MAGMA_MAP_CACHE_WC;
 use zerocopy::FromBytes;
 use zerocopy::IntoBytes;
 
-use crate::magma::error::Error;
-use crate::magma::error::Result;
 use crate::magma::memory::Buffer;
 pub use crate::magma::protocol::*;
 use crate::magma::semaphore::Semaphore;
@@ -72,61 +70,6 @@ impl MagmaCacheMode {
         };
         Some(cache | MAGMA_MAP_ACCESS_RW)
     }
-}
-
-/// Validates `info.cache_mode`, `info.flags`, and `info.heap_mask` against the
-/// physical device's advertised `heaps`, returning the resolved non-zero heap
-/// bitmask to allocate from.
-pub fn resolve_buffer_heaps(heaps: &[MagmaHeap], info: &MagmaCreateBufferInfo) -> Result<u32> {
-    let raw_cache = info.cache_mode.bits();
-    if (raw_cache & !MagmaCacheMode::all().bits()) != 0 || raw_cache.count_ones() > 1 {
-        return Err(Error::InvalidArgs);
-    }
-    if (info.flags.bits() & !MagmaBufferFlag::all().bits()) != 0 {
-        return Err(Error::InvalidArgs);
-    }
-    if raw_cache != 0
-        && info
-            .flags
-            .intersects(MagmaBufferFlag::Protected | MagmaBufferFlag::LazilyAllocated)
-    {
-        return Err(Error::InvalidArgs);
-    }
-
-    let heap_compatible = |heap: &MagmaHeap| -> bool {
-        if !heap.supported_flags.contains(info.flags) {
-            return false;
-        }
-        if raw_cache != 0
-            && (!heap.is_cpu_visible() || !heap.supported_cache_modes.contains(info.cache_mode))
-        {
-            return false;
-        }
-        true
-    };
-
-    if info.heap_mask != 0 {
-        for bit in 0..32u32 {
-            if (info.heap_mask & (1u32 << bit)) != 0 {
-                let heap = heaps.get(bit as usize).ok_or(Error::InvalidArgs)?;
-                if !heap_compatible(heap) {
-                    return Err(Error::InvalidArgs);
-                }
-            }
-        }
-        return Ok(info.heap_mask);
-    }
-
-    if let Some(idx) = heaps
-        .iter()
-        .position(|h| h.is_device_local() && heap_compatible(h))
-    {
-        return Ok(1u32 << idx);
-    }
-    if let Some(idx) = heaps.iter().position(heap_compatible) {
-        return Ok(1u32 << idx);
-    }
-    Err(Error::InvalidArgs)
 }
 
 #[repr(C)]

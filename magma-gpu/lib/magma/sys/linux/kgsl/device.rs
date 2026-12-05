@@ -11,7 +11,6 @@ use log::error;
 use zerocopy::IntoBytes;
 
 use crate::log_status;
-use crate::magma::defines::resolve_buffer_heaps;
 use crate::magma::defines::MagmaAddressSpaceProperties;
 use crate::magma::defines::MagmaBufferFlag;
 use crate::magma::defines::MagmaCacheMode;
@@ -341,17 +340,13 @@ impl GenericDevice for Kgsl {
         self: Arc<Kgsl>,
         create_info: &MagmaCreateBufferInfo,
     ) -> Result<Arc<dyn BackendBuffer>> {
-        let buf = KgslBuffer::new(self.physical_device.clone(), create_info, &self.mem_heaps)?;
+        let buf = KgslBuffer::new(self.physical_device.clone(), create_info)?;
         let buf: Arc<dyn BackendBuffer> = Arc::new(buf);
         self.physical_device.register_buffer(&buf);
         Ok(buf)
     }
 
     fn import(self: Arc<Kgsl>, info: MagmaImportBufferInfo) -> Result<Arc<dyn BackendBuffer>> {
-        if info.create_info.size == 0 {
-            return Err(Error::InvalidArgs);
-        }
-        let _resolved_heaps = resolve_buffer_heaps(&self.mem_heaps, &info.create_info)?;
         let size: usize = info.create_info.size.try_into()?;
         let dmabuf_fd = info.handle.os_handle.try_clone()?;
         let id = self.physical_device.import(info.handle)?;

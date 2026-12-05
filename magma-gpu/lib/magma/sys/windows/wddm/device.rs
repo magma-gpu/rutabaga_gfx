@@ -6,7 +6,6 @@ use std::sync::Arc;
 use windows_sys::Wdk::Graphics::Direct3D::D3DKMT_SEGMENTGROUPSIZEINFO;
 use windows_sys::Win32::Foundation::LUID;
 
-use crate::magma::defines::resolve_buffer_heaps;
 use crate::magma::defines::MagmaBufferFlag;
 use crate::magma::defines::MagmaCacheMode;
 use crate::magma::defines::MagmaCreateBufferInfo;
@@ -209,10 +208,6 @@ impl GenericDevice for WddmDevice {
         self: Arc<WddmDevice>,
         info: MagmaImportBufferInfo,
     ) -> Result<Arc<dyn BackendBuffer>> {
-        if info.create_info.size == 0 {
-            return Err(Error::InvalidArgs);
-        }
-        let _resolved_heaps = resolve_buffer_heaps(&self.mem_heaps, &info.create_info)?;
         let alloc_handle = d3dkmt::open_resource_from_nt_handle(self.handle, info.handle)?;
         let buf = WddmBuffer::from_existing(
             self,

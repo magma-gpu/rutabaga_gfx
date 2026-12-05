@@ -6,7 +6,6 @@ use std::sync::Arc;
 use crate::util::Handle as MagmaGpuHandle;
 use crate::util::MappedRegion;
 
-use crate::magma::defines::resolve_buffer_heaps;
 use crate::magma::defines::MagmaBufferFlag;
 use crate::magma::defines::MagmaCacheMode;
 use crate::magma::defines::MagmaCreateBufferInfo;
@@ -103,7 +102,6 @@ impl AmdGpuBuffer {
         mem_heaps: &[MagmaHeap],
     ) -> Result<AmdGpuBuffer> {
         let fd = physical_device.as_fd().unwrap();
-        let resolved_heaps = resolve_buffer_heaps(mem_heaps, create_info)?;
 
         let mut domain_flags =
             (AMDGPU_GEM_CREATE_EXPLICIT_SYNC | AMDGPU_GEM_CREATE_DISCARDABLE) as u64;
@@ -125,7 +123,7 @@ impl AmdGpuBuffer {
         } else {
             let mut mask = 0u64;
             for (i, heap) in mem_heaps.iter().enumerate() {
-                if (resolved_heaps & (1u32 << i)) != 0 {
+                if (create_info.heap_mask & (1u32 << i)) != 0 {
                     if heap.is_device_local() {
                         mask |= AMDGPU_GEM_DOMAIN_VRAM as u64;
                     } else {

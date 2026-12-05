@@ -26,7 +26,6 @@ pub trait VendorPrivateData: Send + Sync {
     fn allocationinfo2_pdata(
         &self,
         _create_info: &MagmaCreateBufferInfo,
-        _resolved_heaps: u32,
         _mem_heaps: &[MagmaHeap],
     ) -> Vec<u32> {
         Vec::new()

@@ -118,6 +118,13 @@ TEST_F(MagmaFfiTest, MemoryHeapsAndBufferFlagValidation) {
     }
 
     // 5. Universal invalid-argument rejections.
+    {
+        info = MakeCreateBufferInfo(0, chosen_heap_mask_, chosen_cache_mode_, 0);
+        magma_buffer_t raw_buf = nullptr;
+        EXPECT_EQ(magma_device_create_buffer(device_, &info, &raw_buf), MAGMA_STATUS_INVALID_ARGS);
+        EXPECT_EQ(raw_buf, nullptr);
+    }
+
     if (mem_props_.memory_heap_count < 32) {
         info = MakeCreateBufferInfo(4096, 1u << mem_props_.memory_heap_count,
                                     MAGMA_CACHE_MODE_NONE, 0);
