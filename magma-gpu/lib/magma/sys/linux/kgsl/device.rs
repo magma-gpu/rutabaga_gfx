@@ -112,11 +112,13 @@ impl GenericPhysicalDevice for KgslDeviceDescriptor {
 }
 impl BackendPhysicalDevice for KgslDeviceDescriptor {}
 
+const DEFAULT_KGSL_GPU_VA64_SIZE: u64 = 0x40_0000_0000; // 256 GiB
+
 #[derive(Debug)]
 pub struct KgslPhysicalDevice {
     node: LinuxDeviceNode,
     gpu_id: u32,
-    va_size: u64,
+    vbo_size: u64,
     adreno_info: MagmaAdrenoDeviceInfo,
     mem_heaps: Vec<MagmaHeap>,
 }
@@ -124,6 +126,7 @@ pub struct KgslPhysicalDevice {
 pub struct Kgsl {
     physical_device: Arc<dyn BackendPhysicalDevice>,
     mem_heaps: Vec<MagmaHeap>,
+    vbo_size: u64,
     semaphore_notify: Arc<(Mutex<u64>, Condvar)>,
 }
 
@@ -141,7 +144,13 @@ impl KgslPhysicalDevice {
         };
         #[allow(clippy::unnecessary_cast)] // c_ulong is u32 on 32-bit targets
         let gmem_size = devinfo.gmem_sizebytes as u64;
-        let va_size = ioctl::get_u64_prop(fd, KGSL_PROP_GPU_VA64_SIZE).unwrap_or(1u64 << 48);
+        let page = page_size().unwrap_or(4096);
+        let va_size = ioctl::get_u64_prop(fd, KGSL_PROP_GPU_VA64_SIZE)
+            .ok()
+            .filter(|&v| v >= page * 2)
+            .unwrap_or(DEFAULT_KGSL_GPU_VA64_SIZE);
+        // Reserve half of the 64-bit GPU VA space for the VBO so ample VA remains for imported BOs.
+        let vbo_size = (va_size / 2) & !(page - 1);
 
         #[allow(clippy::unnecessary_cast)] // c_ulong is u32 on 32-bit targets
         let gmem_base = ioctl::get_u64_prop(fd, KGSL_PROP_UCHE_GMEM_VADDR)
@@ -203,7 +212,7 @@ impl KgslPhysicalDevice {
         KgslPhysicalDevice {
             node: LinuxDeviceNode::new(path, descriptor),
             gpu_id,
-            va_size,
+            vbo_size,
             adreno_info,
             mem_heaps,
         }
@@ -229,6 +238,7 @@ impl GenericPhysicalDevice for KgslPhysicalDevice {
         Ok(Arc::new(Kgsl::new(
             device_descriptor,
             self.mem_heaps.clone(),
+            self.vbo_size,
         )))
     }
 
@@ -243,15 +253,12 @@ impl GenericPhysicalDevice for KgslPhysicalDevice {
         )])
     }
 
-    // KGSL binds one SMMU pagetable per host PID, so multi-tenant guest
-    // isolation relies on Broccolini spawning one worker process per Magma
-    // context, each owning its own 64 GiB VBO. Remaining work: query
-    // AddressSpaceProperties per context instead of caching probe-child
-    // vbo_base in capsets, and cap MagmaVirtioGpuThreadPool to 1-2 threads.
+    // Static upper-bound VA size for physical-device limits; each KgslAddressSpace
+    // reports its actual per-context (vbo_base, vbo_size) via get_properties().
     fn get_address_space_properties(&self) -> Result<MagmaAddressSpaceProperties> {
         Ok(MagmaAddressSpaceProperties::new(
-            0x1_0000_0000,
-            self.va_size,
+            0,
+            self.vbo_size,
             page_size()?,
         ))
     }
@@ -283,10 +290,15 @@ impl GenericPhysicalDevice for KgslPhysicalDevice {
 }
 
 impl Kgsl {
-    pub fn new(physical_device: Arc<dyn BackendPhysicalDevice>, mem_heaps: Vec<MagmaHeap>) -> Kgsl {
+    pub fn new(
+        physical_device: Arc<dyn BackendPhysicalDevice>,
+        mem_heaps: Vec<MagmaHeap>,
+        vbo_size: u64,
+    ) -> Kgsl {
         Kgsl {
             physical_device,
             mem_heaps,
+            vbo_size,
             semaphore_notify: Arc::new((Mutex::new(0), Condvar::new())),
         }
     }
@@ -307,6 +319,7 @@ impl GenericDevice for Kgsl {
     fn create_address_space(self: Arc<Kgsl>) -> Result<Arc<dyn BackendAddressSpace>> {
         Ok(Arc::new(KgslAddressSpace::new(
             self.physical_device.clone(),
+            self.vbo_size,
         )?))
     }
 

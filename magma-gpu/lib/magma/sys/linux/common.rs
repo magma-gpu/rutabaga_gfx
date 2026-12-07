@@ -35,6 +35,7 @@ use rustix::fs::OFlags;
 use zerocopy::TryFromBytes;
 
 use crate::magma::defines::MagmaHeap;
+use crate::magma::defines::MagmaPhysicalDeviceFlags;
 use crate::magma::defines::MagmaPhysicalDeviceInfo;
 use crate::magma::defines::MagmaQueueFamilyProperties;
 use crate::magma::defines::MagmaVendorId;
@@ -438,6 +439,7 @@ fn enumerate_downstream_devices() -> Result<Vec<PhysicalDevice>> {
                     bus_type: MAGMA_BUS_TYPE_PLATFORM,
                     vendor_id: MagmaVendorId::Qualcomm,
                     device_id: kgsl_device.gpu_id() as u16,
+                    flags: MagmaPhysicalDeviceFlags::DynamicAddressSpace,
                     ..Default::default()
                 };
                 if let Ok(queue_families) = kgsl_device.get_queue_family_properties() {
