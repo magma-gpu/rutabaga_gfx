@@ -51,6 +51,7 @@ use crate::magma::sys::linux::drm_ioctl_prime_handle_to_fd;
 use crate::magma::sys::linux::get_drm_device_name;
 use crate::magma::sys::linux::virtgpu_enumerate_devices;
 use crate::magma::sys::linux::AmdGpuPhysicalDevice;
+use crate::magma::sys::linux::DmaHeap;
 use crate::magma::sys::linux::KgslPhysicalDevice;
 use crate::magma::sys::linux::PanthorPhysicalDevice;
 use crate::magma::sys::linux::XePhysicalDevice;
@@ -433,7 +434,12 @@ fn enumerate_downstream_devices() -> Result<Vec<PhysicalDevice>> {
         if path.exists() {
             if let Ok(file) = OpenOptions::new().read(true).write(true).open(path) {
                 let descriptor: OwnedDescriptor = file.into();
-                let kgsl_device = Arc::new(KgslPhysicalDevice::new(path.to_path_buf(), descriptor));
+                let dma_heap = DmaHeap::open().ok().map(Arc::new);
+                let kgsl_device = Arc::new(KgslPhysicalDevice::new(
+                    path.to_path_buf(),
+                    descriptor,
+                    dma_heap,
+                ));
                 let mut info = MagmaPhysicalDeviceInfo {
                     bus_type: MAGMA_BUS_TYPE_PLATFORM,
                     vendor_id: MagmaVendorId::Qualcomm,

@@ -4,7 +4,6 @@
 #![allow(dead_code)]
 
 use std::mem::size_of;
-use std::os::fd::AsFd;
 use std::os::fd::BorrowedFd;
 use std::os::raw::c_void;
 use std::sync::atomic::AtomicU32;
@@ -20,7 +19,6 @@ use crate::magma::error::Error;
 use crate::magma::error::Result;
 use crate::magma::sys::linux::bindings::kgsl_bindings::*;
 use crate::util::page_size;
-use crate::util::round_up_to_page_size;
 use crate::util::AsRawDescriptor;
 use crate::util::FromRawDescriptor;
 use crate::util::Handle as MagmaGpuHandle;
@@ -28,26 +26,6 @@ use crate::util::OwnedDescriptor;
 use crate::util::MAGMA_GPU_HANDLE_TYPE_SIGNAL_SYNC_FD;
 
 const KGSL_IOC_TYPE: u32 = 0x09;
-
-#[repr(C)]
-#[derive(Default, Copy, Clone)]
-pub struct dma_heap_allocation_data {
-    len: u64,
-    fd: u32,
-    fd_flags: u32,
-    heap_flags: u64,
-}
-
-#[repr(C)]
-#[derive(Default, Copy, Clone)]
-pub struct dma_buf_sync {
-    flags: u64,
-}
-
-const DMA_BUF_SYNC_READ: u64 = 1 << 0;
-const DMA_BUF_SYNC_WRITE: u64 = 1 << 1;
-const DMA_BUF_SYNC_START: u64 = 0 << 2;
-const DMA_BUF_SYNC_END: u64 = 1 << 2;
 
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -58,15 +36,6 @@ pub struct sync_merge_data {
     flags: u32,
     pad: u32,
 }
-
-ioctl_readwrite!(
-    dma_heap_ioctl_alloc,
-    b'H' as u32,
-    0x00,
-    dma_heap_allocation_data
-);
-
-ioctl_write_ptr!(dma_buf_ioctl_sync, b'b' as u32, 0x00, dma_buf_sync);
 
 ioctl_readwrite!(sync_ioc_merge, b'>' as u32, 3, sync_merge_data);
 
@@ -182,24 +151,6 @@ ioctl_readwrite!(
     kgsl_syncsource_signal_fence
 );
 
-pub fn dma_heap_alloc(size: u64) -> Result<OwnedDescriptor> {
-    let aligned_size = round_up_to_page_size(size.max(1))?;
-    let heap_file = std::fs::OpenOptions::new()
-        .read(true)
-        .open("/dev/dma_heap/system")?;
-    let mut data = dma_heap_allocation_data {
-        len: aligned_size,
-        fd: 0,
-        fd_flags: (libc::O_RDWR | libc::O_CLOEXEC) as u32,
-        heap_flags: 0,
-    };
-    // SAFETY: heap_file is a valid /dev/dma_heap/system fd and data is properly initialized.
-    unsafe {
-        dma_heap_ioctl_alloc(heap_file.as_fd(), &mut data)?;
-        Ok(OwnedDescriptor::from_raw_descriptor(data.fd as i32))
-    }
-}
-
 pub fn get_devinfo(fd: BorrowedFd<'_>) -> Result<kgsl_devinfo> {
     let mut info: kgsl_devinfo = Default::default();
     let mut getprop = kgsl_device_getproperty {
@@ -270,34 +221,6 @@ pub fn gpuobj_import_dmabuf(
         }
     }
     Err(Error::InternalError)
-}
-
-pub fn dmabuf_flush(fd: BorrowedFd<'_>) {
-    let start = dma_buf_sync {
-        flags: DMA_BUF_SYNC_START | DMA_BUF_SYNC_WRITE,
-    };
-    let end = dma_buf_sync {
-        flags: DMA_BUF_SYNC_END | DMA_BUF_SYNC_WRITE,
-    };
-    // SAFETY: fd is a valid dma-buf fd.
-    unsafe {
-        let _ = dma_buf_ioctl_sync(fd, &start);
-        let _ = dma_buf_ioctl_sync(fd, &end);
-    }
-}
-
-pub fn dmabuf_invalidate(fd: BorrowedFd<'_>) {
-    let start = dma_buf_sync {
-        flags: DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ,
-    };
-    let end = dma_buf_sync {
-        flags: DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ,
-    };
-    // SAFETY: fd is a valid dma-buf fd.
-    unsafe {
-        let _ = dma_buf_ioctl_sync(fd, &start);
-        let _ = dma_buf_ioctl_sync(fd, &end);
-    }
 }
 
 pub fn gpumem_free_id(fd: BorrowedFd<'_>, gem_handle: u32) -> Result<()> {
