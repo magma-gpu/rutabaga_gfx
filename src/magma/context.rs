@@ -23,12 +23,14 @@ use crate::context_common::ContextResource;
 use crate::context_common::ContextResources;
 use crate::handle::RutabagaHandle;
 use crate::magma::component::ring_buffer_len;
+use crate::magma::device_state::HostBuffer;
 use crate::magma::device_state::MagmaDeviceState;
 use crate::magma::sync_thread::MagmaVirtioGpuSyncThread;
 use crate::magma::thread::MagmaRingChannel;
 use crate::magma::thread::MagmaVirtioGpuThreadPool;
 use crate::resource::RutabagaResource;
 use crate::rutabaga_core::RutabagaContext;
+use crate::rutabaga_gralloc::RutabagaGralloc;
 use crate::rutabaga_utils::ResourceCreateBlob;
 use crate::rutabaga_utils::RutabagaComponentType;
 use crate::rutabaga_utils::RutabagaError;
@@ -55,6 +57,7 @@ impl MagmaVirtioGpuContext {
         context_name: Option<&str>,
         fence_handler: RutabagaFenceHandler,
         physical_devices: Vec<PhysicalDevice>,
+        gralloc: Option<Arc<Mutex<RutabagaGralloc>>>,
         pool: Arc<MagmaVirtioGpuThreadPool>,
         sync_thread: Arc<MagmaVirtioGpuSyncThread>,
     ) -> MagmaVirtioGpuContext {
@@ -64,6 +67,7 @@ impl MagmaVirtioGpuContext {
             fence_handler,
             device_state: Arc::new(MagmaDeviceState::new(
                 physical_devices,
+                gralloc,
                 Arc::downgrade(&pool),
             )),
             rings: Mutex::new(Map::new()),
@@ -112,18 +116,19 @@ impl RutabagaContext for MagmaVirtioGpuContext {
             None => {
                 self.drain_ring(0);
                 if resource_create_blob.blob_id != 0 {
-                    let buffer = self
-                        .device_state
-                        .buffers
-                        .get(&(resource_create_blob.blob_id as u32));
-                    if let Some(buffer) = buffer {
-                        let magma_handle = buffer
-                            .export()
-                            .map_err(|_| RutabagaError::InvalidResourceId)?;
-                        (
-                            Arc::new(RutabagaHandle::from(magma_handle)),
-                            buffer.get_map_info(),
-                        )
+                    let blob_id = resource_create_blob.blob_id as u32;
+                    let entry = self.device_state.buffers.get(&blob_id);
+                    if let Some(entry) = entry {
+                        let handle = if let Some(gralloc) = &entry.gralloc {
+                            Arc::new(gralloc.handle.try_clone()?)
+                        } else {
+                            let magma_handle = entry
+                                .buffer
+                                .export()
+                                .map_err(|_| RutabagaError::InvalidResourceId)?;
+                            Arc::new(RutabagaHandle::from(magma_handle))
+                        };
+                        (handle, entry.buffer.get_map_info())
                     } else {
                         return Err(RutabagaError::InvalidResourceId);
                     }
@@ -304,7 +309,7 @@ impl RutabagaContext for MagmaVirtioGpuContext {
                         .map_err(|_| RutabagaError::InvalidResourceId)?;
                     self.device_state
                         .buffers
-                        .insert(import_cmd.buffer_out, buffer);
+                        .insert(import_cmd.buffer_out, HostBuffer::new(buffer));
                 }
                 _ => return Err(RutabagaError::InvalidCommandBuffer),
             }

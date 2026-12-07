@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use crate::magma::device_state::HostBuffer;
 use crate::magma::device_state::MagmaDeviceState;
 use crate::rutabaga_utils::RutabagaError;
 use crate::rutabaga_utils::RutabagaResult;
@@ -123,7 +124,7 @@ pub fn handle_queue_submit(
         .ok_or(RutabagaError::InvalidResourceId)?;
 
     let mut host_exts = Vec::with_capacity(wire_exts.len());
-    let mut kept_buffers: Vec<Arc<Buffer>> = Vec::new();
+    let mut kept_buffers: Vec<Arc<HostBuffer>> = Vec::new();
 
     for wire_ext in wire_exts {
         match wire_ext {
@@ -131,12 +132,12 @@ pub fn handle_queue_submit(
                 host_exts.push(HostSubmitExt::AddressSpace(ext));
             }
             WireSubmitExt::Buffer(ext) => {
-                let buffer = state
+                let entry = state
                     .buffers
                     .get(&ext.command_buffer)
                     .ok_or(RutabagaError::InvalidResourceId)?;
-                let command_buffer = Arc::as_ptr(&buffer) as *mut Buffer;
-                kept_buffers.push(buffer);
+                let command_buffer = &entry.buffer as *const Buffer as *mut Buffer;
+                kept_buffers.push(entry);
                 host_exts.push(HostSubmitExt::Buffer(MagmaSubmitBufferInfo {
                     header: MagmaStructureTypeHeader {
                         stype: ext.header.stype,
@@ -149,12 +150,12 @@ pub fn handle_queue_submit(
                 }));
             }
             WireSubmitExt::MapBuffer(ext) => {
-                let buffer = state
+                let entry = state
                     .buffers
                     .get(&ext.buffer)
                     .ok_or(RutabagaError::InvalidResourceId)?;
-                let buffer_ptr = Arc::as_ptr(&buffer) as *mut Buffer;
-                kept_buffers.push(buffer);
+                let buffer_ptr = &entry.buffer as *const Buffer as *mut Buffer;
+                kept_buffers.push(entry);
                 host_exts.push(HostSubmitExt::MapBuffer(MagmaSubmitMapBufferInfo {
                     header: MagmaStructureTypeHeader {
                         stype: ext.header.stype,

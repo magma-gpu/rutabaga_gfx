@@ -5,6 +5,7 @@ mod component;
 mod context;
 mod device_state;
 mod dispatcher;
+mod image;
 mod object_table;
 mod submit;
 mod sync_thread;
