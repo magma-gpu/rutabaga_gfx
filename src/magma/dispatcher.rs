@@ -8,6 +8,7 @@ use log::warn;
 use crate::magma::device_state::MagmaDeviceState;
 use crate::rutabaga_utils::RutabagaError;
 use crate::rutabaga_utils::RutabagaResult;
+use magma_gpu::magma::encoder::Encoder;
 use magma_gpu::magma::protocol::AddressSpaceGetPropertiesResp;
 use magma_gpu::magma::protocol::AddressSpaceMapBufferResp;
 use magma_gpu::magma::protocol::AddressSpaceUnmapBufferResp;
@@ -142,11 +143,20 @@ fn decode_submit_extensions(
     Ok(wire_exts)
 }
 
+fn encode_reply(resp: &MagmaProtocol) -> RutabagaResult<Option<Vec<u8>>> {
+    let mut buf = Vec::with_capacity(resp.header().size as usize);
+    let mut encoder = Encoder::new(&mut buf);
+    encoder
+        .encode_msg(resp)
+        .map_err(|_| RutabagaError::InvalidCommandBuffer)?;
+    Ok(Some(buf))
+}
+
 pub enum DispatchOutcome {
     /// Cross-ring dependency is unmet; caller should park without executing or advancing seqno.
     Blocked(RingSeqno),
-    /// Command finished executing; optionally produced a response message for the reply buffer.
-    Completed(Option<MagmaProtocol>),
+    /// Command finished executing; optionally produced encoded reply bytes for the reply buffer.
+    Completed(Option<Vec<u8>>),
 }
 
 pub struct MagmaDispatcher {
@@ -201,7 +211,7 @@ impl MagmaDispatcher {
         msg: MagmaProtocol,
         reader: &mut Reader,
         wants_reply: bool,
-    ) -> RutabagaResult<Option<MagmaProtocol>> {
+    ) -> RutabagaResult<Option<Vec<u8>>> {
         match msg {
             MagmaProtocol::PhysicalDeviceCreateDevice(cmd) => {
                 let status = match self
@@ -219,7 +229,7 @@ impl MagmaDispatcher {
                     None => MagmaStatus::InvalidArgs,
                 };
                 if wants_reply {
-                    Ok(Some(MagmaProtocol::PhysicalDeviceCreateDeviceResp(
+                    encode_reply(&MagmaProtocol::PhysicalDeviceCreateDeviceResp(
                         PhysicalDeviceCreateDeviceResp {
                             header: MagmaCommandHeader::new(
                                 MAGMA_OPCODE_RESP_PHYSICAL_DEVICE_CREATE_DEVICE,
@@ -228,7 +238,7 @@ impl MagmaDispatcher {
                             status,
                             _padding: 0,
                         },
-                    )))
+                    ))
                 } else {
                     Ok(None)
                 }
@@ -241,7 +251,7 @@ impl MagmaDispatcher {
                     },
                     None => (MagmaStatus::InvalidArgs, MagmaHeapBudget::default()),
                 };
-                Ok(Some(MagmaProtocol::DeviceGetMemoryBudgetResp(
+                encode_reply(&MagmaProtocol::DeviceGetMemoryBudgetResp(
                     DeviceGetMemoryBudgetResp {
                         header: MagmaCommandHeader::new(
                             MAGMA_OPCODE_RESP_DEVICE_GET_MEMORY_BUDGET,
@@ -251,7 +261,7 @@ impl MagmaDispatcher {
                         _pad0: 0,
                         budget,
                     },
-                )))
+                ))
             }
             MagmaProtocol::DeviceCreateAddressSpace(cmd) => {
                 let status = match self.state.get_device() {
@@ -267,7 +277,7 @@ impl MagmaDispatcher {
                     None => MagmaStatus::InvalidArgs,
                 };
                 if wants_reply {
-                    Ok(Some(MagmaProtocol::DeviceCreateAddressSpaceResp(
+                    encode_reply(&MagmaProtocol::DeviceCreateAddressSpaceResp(
                         DeviceCreateAddressSpaceResp {
                             header: MagmaCommandHeader::new(
                                 MAGMA_OPCODE_RESP_DEVICE_CREATE_ADDRESS_SPACE,
@@ -276,7 +286,7 @@ impl MagmaDispatcher {
                             status,
                             _padding: 0,
                         },
-                    )))
+                    ))
                 } else {
                     Ok(None)
                 }
@@ -292,7 +302,7 @@ impl MagmaDispatcher {
                         MagmaAddressSpaceProperties::default(),
                     ),
                 };
-                Ok(Some(MagmaProtocol::AddressSpaceGetPropertiesResp(
+                encode_reply(&MagmaProtocol::AddressSpaceGetPropertiesResp(
                     AddressSpaceGetPropertiesResp {
                         header: MagmaCommandHeader::new(
                             MAGMA_OPCODE_RESP_ADDRESS_SPACE_GET_PROPERTIES,
@@ -302,7 +312,7 @@ impl MagmaDispatcher {
                         _pad0: 0,
                         properties,
                     },
-                )))
+                ))
             }
             MagmaProtocol::AddressSpaceMapBuffer(cmd) => {
                 let status = match (
@@ -322,7 +332,7 @@ impl MagmaDispatcher {
                     _ => MagmaStatus::InvalidArgs,
                 };
                 if wants_reply {
-                    Ok(Some(MagmaProtocol::AddressSpaceMapBufferResp(
+                    encode_reply(&MagmaProtocol::AddressSpaceMapBufferResp(
                         AddressSpaceMapBufferResp {
                             header: MagmaCommandHeader::new(
                                 MAGMA_OPCODE_RESP_ADDRESS_SPACE_MAP_BUFFER,
@@ -331,7 +341,7 @@ impl MagmaDispatcher {
                             status,
                             _padding: 0,
                         },
-                    )))
+                    ))
                 } else if status == MagmaStatus::Success {
                     Ok(None)
                 } else {
@@ -347,7 +357,7 @@ impl MagmaDispatcher {
                     None => MagmaStatus::InvalidArgs,
                 };
                 if wants_reply {
-                    Ok(Some(MagmaProtocol::AddressSpaceUnmapBufferResp(
+                    encode_reply(&MagmaProtocol::AddressSpaceUnmapBufferResp(
                         AddressSpaceUnmapBufferResp {
                             header: MagmaCommandHeader::new(
                                 MAGMA_OPCODE_RESP_ADDRESS_SPACE_UNMAP_BUFFER,
@@ -356,7 +366,7 @@ impl MagmaDispatcher {
                             status,
                             _padding: 0,
                         },
-                    )))
+                    ))
                 } else if status == MagmaStatus::Success {
                     Ok(None)
                 } else {
@@ -380,7 +390,7 @@ impl MagmaDispatcher {
                     _ => MagmaStatus::InvalidArgs,
                 };
                 if wants_reply {
-                    Ok(Some(MagmaProtocol::DeviceCreateQueueResp(
+                    encode_reply(&MagmaProtocol::DeviceCreateQueueResp(
                         DeviceCreateQueueResp {
                             header: MagmaCommandHeader::new(
                                 MAGMA_OPCODE_RESP_DEVICE_CREATE_QUEUE,
@@ -389,7 +399,7 @@ impl MagmaDispatcher {
                             status,
                             _padding: 0,
                         },
-                    )))
+                    ))
                 } else {
                     Ok(None)
                 }
@@ -402,16 +412,14 @@ impl MagmaDispatcher {
                     },
                     None => MagmaStatus::InvalidArgs,
                 };
-                Ok(Some(MagmaProtocol::QueueCheckStatusResp(
-                    QueueCheckStatusResp {
-                        header: MagmaCommandHeader::new(
-                            MAGMA_OPCODE_RESP_QUEUE_CHECK_STATUS,
-                            std::mem::size_of::<QueueCheckStatusResp>() as u32,
-                        ),
-                        status,
-                        _padding: 0,
-                    },
-                )))
+                encode_reply(&MagmaProtocol::QueueCheckStatusResp(QueueCheckStatusResp {
+                    header: MagmaCommandHeader::new(
+                        MAGMA_OPCODE_RESP_QUEUE_CHECK_STATUS,
+                        std::mem::size_of::<QueueCheckStatusResp>() as u32,
+                    ),
+                    status,
+                    _padding: 0,
+                }))
             }
             MagmaProtocol::DeviceCreateBuffer(cmd) => {
                 let status = match self.state.get_device() {
@@ -425,7 +433,7 @@ impl MagmaDispatcher {
                     None => MagmaStatus::InvalidArgs,
                 };
                 if wants_reply {
-                    Ok(Some(MagmaProtocol::DeviceCreateBufferResp(
+                    encode_reply(&MagmaProtocol::DeviceCreateBufferResp(
                         DeviceCreateBufferResp {
                             header: MagmaCommandHeader::new(
                                 MAGMA_OPCODE_RESP_DEVICE_CREATE_BUFFER,
@@ -434,7 +442,7 @@ impl MagmaDispatcher {
                             status,
                             _padding: 0,
                         },
-                    )))
+                    ))
                 } else {
                     Ok(None)
                 }
@@ -458,14 +466,14 @@ impl MagmaDispatcher {
                         Ok(()) => MagmaStatus::Success,
                         Err(_) => MagmaStatus::InternalError,
                     };
-                    Ok(Some(MagmaProtocol::QueueSubmitResp(QueueSubmitResp {
+                    encode_reply(&MagmaProtocol::QueueSubmitResp(QueueSubmitResp {
                         header: MagmaCommandHeader::new(
                             MAGMA_OPCODE_RESP_QUEUE_SUBMIT,
                             std::mem::size_of::<QueueSubmitResp>() as u32,
                         ),
                         status,
                         _padding: 0,
-                    })))
+                    }))
                 } else {
                     res?;
                     Ok(None)
@@ -483,7 +491,7 @@ impl MagmaDispatcher {
                     None => MagmaStatus::InvalidArgs,
                 };
                 if wants_reply {
-                    Ok(Some(MagmaProtocol::DeviceCreateSemaphoreResp(
+                    encode_reply(&MagmaProtocol::DeviceCreateSemaphoreResp(
                         DeviceCreateSemaphoreResp {
                             header: MagmaCommandHeader::new(
                                 MAGMA_OPCODE_RESP_DEVICE_CREATE_SEMAPHORE,
@@ -492,7 +500,7 @@ impl MagmaDispatcher {
                             status,
                             _padding: 0,
                         },
-                    )))
+                    ))
                 } else {
                     Ok(None)
                 }
@@ -506,16 +514,14 @@ impl MagmaDispatcher {
                     None => MagmaStatus::InvalidArgs,
                 };
                 if wants_reply {
-                    Ok(Some(MagmaProtocol::SemaphoreSignalResp(
-                        SemaphoreSignalResp {
-                            header: MagmaCommandHeader::new(
-                                MAGMA_OPCODE_RESP_SEMAPHORE_SIGNAL,
-                                std::mem::size_of::<SemaphoreSignalResp>() as u32,
-                            ),
-                            status,
-                            _padding: 0,
-                        },
-                    )))
+                    encode_reply(&MagmaProtocol::SemaphoreSignalResp(SemaphoreSignalResp {
+                        header: MagmaCommandHeader::new(
+                            MAGMA_OPCODE_RESP_SEMAPHORE_SIGNAL,
+                            std::mem::size_of::<SemaphoreSignalResp>() as u32,
+                        ),
+                        status,
+                        _padding: 0,
+                    }))
                 } else if status == MagmaStatus::Success {
                     Ok(None)
                 } else {
@@ -531,16 +537,14 @@ impl MagmaDispatcher {
                     None => MagmaStatus::InvalidArgs,
                 };
                 if wants_reply {
-                    Ok(Some(MagmaProtocol::SemaphoreResetResp(
-                        SemaphoreResetResp {
-                            header: MagmaCommandHeader::new(
-                                MAGMA_OPCODE_RESP_SEMAPHORE_RESET,
-                                std::mem::size_of::<SemaphoreResetResp>() as u32,
-                            ),
-                            status,
-                            _padding: 0,
-                        },
-                    )))
+                    encode_reply(&MagmaProtocol::SemaphoreResetResp(SemaphoreResetResp {
+                        header: MagmaCommandHeader::new(
+                            MAGMA_OPCODE_RESP_SEMAPHORE_RESET,
+                            std::mem::size_of::<SemaphoreResetResp>() as u32,
+                        ),
+                        status,
+                        _padding: 0,
+                    }))
                 } else if status == MagmaStatus::Success {
                     Ok(None)
                 } else {
@@ -556,7 +560,7 @@ impl MagmaDispatcher {
                     None => MagmaStatus::InvalidArgs,
                 };
                 if wants_reply {
-                    Ok(Some(MagmaProtocol::SemaphoreTimelineSignalResp(
+                    encode_reply(&MagmaProtocol::SemaphoreTimelineSignalResp(
                         SemaphoreTimelineSignalResp {
                             header: MagmaCommandHeader::new(
                                 MAGMA_OPCODE_RESP_SEMAPHORE_TIMELINE_SIGNAL,
@@ -565,7 +569,7 @@ impl MagmaDispatcher {
                             status,
                             _padding: 0,
                         },
-                    )))
+                    ))
                 } else if status == MagmaStatus::Success {
                     Ok(None)
                 } else {

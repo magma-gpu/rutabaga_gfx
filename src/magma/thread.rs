@@ -14,7 +14,6 @@ use crate::magma::device_state::MagmaDeviceState;
 use crate::magma::dispatcher::DispatchOutcome;
 use crate::magma::dispatcher::MagmaDispatcher;
 use magma_gpu::magma::decoder::decode;
-use magma_gpu::magma::encoder::Encoder;
 use magma_gpu::magma::ring::MagmaRingBuffer;
 use magma_gpu::magma::ring::RingSeqno;
 use magma_gpu::magma::ring::RING_STATUS_ACTIVE;
@@ -149,30 +148,19 @@ impl MagmaVirtioGpuThreadPool {
                                 blocked_on = Some(dep);
                                 return consumed_bytes;
                             }
-                            Ok(DispatchOutcome::Completed(Some(resp))) => {
+                            Ok(DispatchOutcome::Completed(Some(reply_buf))) => {
                                 if !channel.ring.has_reply_buffer() {
                                     error!(
-                                        "Magma ring {} has no reply buffer for opcode {}",
-                                        channel.ring_idx,
-                                        resp.header().opcode
+                                        "Magma ring {} has no reply buffer for reply",
+                                        channel.ring_idx
                                     );
-                                } else {
-                                    let mut reply_buf =
-                                        Vec::with_capacity(resp.header().size as usize);
-                                    let mut encoder = Encoder::new(&mut reply_buf);
-                                    if let Err(err) = encoder.encode_msg(&resp) {
-                                        error!(
-                                            "Magma ring {} failed to encode reply: {err:?}",
-                                            channel.ring_idx
-                                        );
-                                    } else if let Err(err) =
-                                        channel.ring.write_reply(completed, &reply_buf)
-                                    {
-                                        error!(
-                                            "Magma ring {} failed to write reply: {err:?}",
-                                            channel.ring_idx
-                                        );
-                                    }
+                                } else if let Err(err) =
+                                    channel.ring.write_reply(completed, &reply_buf)
+                                {
+                                    error!(
+                                        "Magma ring {} failed to write reply: {err:?}",
+                                        channel.ring_idx
+                                    );
                                 }
                             }
                             Ok(DispatchOutcome::Completed(None)) => {}
