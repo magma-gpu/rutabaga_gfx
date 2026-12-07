@@ -8,8 +8,10 @@ use std::sync::Condvar;
 use std::sync::Mutex;
 
 use crate::util::MappedRegion;
+use crate::util::Reader;
 use zerocopy::IntoBytes;
 
+use crate::magma::decoder::decode;
 use crate::magma::defines::MagmaCreateBufferInfo;
 use crate::magma::defines::MagmaCreateQueueInfo;
 use crate::magma::defines::MagmaImportBufferInfo;
@@ -20,7 +22,10 @@ use crate::magma::protocol::DeviceCreateAddressSpace;
 use crate::magma::protocol::DeviceCreateBuffer;
 use crate::magma::protocol::DeviceCreateQueue;
 use crate::magma::protocol::DeviceCreateSemaphore;
+use crate::magma::protocol::DeviceGetMemoryBudget;
+use crate::magma::protocol::MagmaAsyncCommand;
 use crate::magma::protocol::MagmaCommandHeader;
+use crate::magma::protocol::MagmaCommandReply;
 use crate::magma::protocol::MagmaCreateSemaphoreInfo;
 use crate::magma::protocol::MagmaExtends;
 use crate::magma::protocol::MagmaExtensibleCommand;
@@ -32,10 +37,12 @@ use crate::magma::protocol::PhysicalDeviceCreateDevice;
 use crate::magma::protocol::VirtioCreateRing;
 use crate::magma::protocol::VirtioImportBuffer;
 use crate::magma::protocol::VirtioPing;
+use crate::magma::protocol::MAGMA_COMMAND_FLAG_GENERATE_REPLY;
 use crate::magma::protocol::MAGMA_OPCODE_DEVICE_CREATE_ADDRESS_SPACE;
 use crate::magma::protocol::MAGMA_OPCODE_DEVICE_CREATE_BUFFER;
 use crate::magma::protocol::MAGMA_OPCODE_DEVICE_CREATE_QUEUE;
 use crate::magma::protocol::MAGMA_OPCODE_DEVICE_CREATE_SEMAPHORE;
+use crate::magma::protocol::MAGMA_OPCODE_DEVICE_GET_MEMORY_BUDGET;
 use crate::magma::protocol::MAGMA_OPCODE_PHYSICAL_DEVICE_CREATE_DEVICE;
 use crate::magma::protocol::MAGMA_OPCODE_VIRTIO_CREATE_RING;
 use crate::magma::protocol::MAGMA_OPCODE_VIRTIO_IMPORT_BUFFER;
@@ -43,6 +50,7 @@ use crate::magma::protocol::MAGMA_OPCODE_VIRTIO_PING;
 use crate::magma::ring::MagmaRingBuffer;
 use crate::magma::ring::RingDeps;
 use crate::magma::ring::MAGMA_MAX_RINGS;
+use crate::magma::ring::MAGMA_RING_REPLY_SIZE;
 use crate::magma::sys::platform::PlatformDevice;
 use crate::magma::traits::BackendAddressSpace;
 use crate::magma::traits::BackendBuffer;
@@ -76,7 +84,9 @@ impl<T: VirtioGpuTransport> VirtioGpu<T> {
         let ring_size = validate_ring_buffer_len(transport.caps())?;
         let (cpu_bo_handle, cpu_res_handle) = transport.create_blob(0, ring_size)?;
         let cpu_mapping = transport.map_blob(cpu_bo_handle, ring_size)?;
-        let cpu_ring = unsafe { MagmaRingBuffer::from_raw_parts(cpu_mapping.as_ptr(), ring_size)? };
+        let cpu_ring = unsafe {
+            MagmaRingBuffer::from_raw_parts(cpu_mapping.as_ptr(), ring_size, MAGMA_RING_REPLY_SIZE)?
+        };
 
         let object_id = transport.next_object_id();
 
@@ -101,7 +111,8 @@ impl<T: VirtioGpuTransport> VirtioGpu<T> {
             physical_device: device.transport.pdev_idx(),
             device: device.object_id,
         };
-        device.submit_encoded_cpu_cmd(create_dev.as_bytes())?;
+        let resp = device.call_cpu_cmd(create_dev)?;
+        Error::from_status(resp.status)?;
 
         Ok(device)
     }
@@ -147,9 +158,42 @@ impl<T: VirtioGpuTransport> VirtioGpu<T> {
         Ok(())
     }
 
+    pub fn submit_async_cpu_cmd<C>(&self, cmd: &C) -> Result<()>
+    where
+        C: MagmaAsyncCommand + zerocopy::IntoBytes + zerocopy::Immutable,
+    {
+        self.submit_encoded_cpu_cmd(cmd.as_bytes())
+    }
+
+    pub fn call_cpu_cmd_raw(&self, cmd: &[u8]) -> Result<Vec<u8>> {
+        self.cpu_ring
+            .call_and_wait_reply(cmd, || self.ping_ring(0))
+    }
+
+    pub fn call_cpu_cmd<C>(&self, mut cmd: C) -> Result<C::Resp>
+    where
+        C: MagmaCommandReply + zerocopy::IntoBytes + zerocopy::Immutable,
+    {
+        cmd.header_mut().flags |= MAGMA_COMMAND_FLAG_GENERATE_REPLY;
+        let reply = self.call_cpu_cmd_raw(cmd.as_bytes())?;
+        let mut reader = Reader::new(&reply);
+        let msg = decode(&mut reader).ok_or(Error::InternalError)?;
+        C::try_from_protocol(msg).ok_or(Error::InternalError)
+    }
+
+    pub fn call_cpu_cmd_encoded<C>(&self, encoded: &[u8]) -> Result<C::Resp>
+    where
+        C: MagmaCommandReply,
+    {
+        let reply = self.call_cpu_cmd_raw(encoded)?;
+        let mut reader = Reader::new(&reply);
+        let msg = decode(&mut reader).ok_or(Error::InternalError)?;
+        C::try_from_protocol(msg).ok_or(Error::InternalError)
+    }
+
     pub fn submit_cpu_cmd<C, F>(&self, mut cmd: C, deps: &RingDeps, encode: F) -> Result<()>
     where
-        C: MagmaExtensibleCommand,
+        C: MagmaAsyncCommand + MagmaExtensibleCommand,
         MagmaVirtioSeqnoInfo: MagmaExtends<C>,
         F: FnOnce(&mut Encoder<Vec<u8>>, &C) -> std::io::Result<()>,
     {
@@ -184,14 +228,17 @@ impl<T: VirtioGpuTransport> BackendDevice for VirtioGpu<T> {}
 
 impl<T: VirtioGpuTransport> GenericDevice for VirtioGpu<T> {
     fn get_memory_budget(&self, heap_idx: u32) -> Result<MagmaHeapBudget> {
-        if let Some(heap) = self.transport.device().memory_heaps.get(heap_idx as usize) {
-            Ok(MagmaHeapBudget {
-                budget: heap.heap_size,
-                usage: 0,
-            })
-        } else {
-            Err(Error::InvalidArgs)
-        }
+        let req = DeviceGetMemoryBudget {
+            header: MagmaCommandHeader::new(
+                MAGMA_OPCODE_DEVICE_GET_MEMORY_BUDGET,
+                std::mem::size_of::<DeviceGetMemoryBudget>() as u32,
+            ),
+            device: self.object_id,
+            heap_idx,
+        };
+        let resp = self.call_cpu_cmd(req)?;
+        Error::from_status(resp.status)?;
+        Ok(resp.budget)
     }
 
     fn create_address_space(self: Arc<VirtioGpu<T>>) -> Result<Arc<dyn BackendAddressSpace>> {
@@ -204,7 +251,8 @@ impl<T: VirtioGpuTransport> GenericDevice for VirtioGpu<T> {
             device: self.object_id,
             address_space: object_id,
         };
-        self.submit_encoded_cpu_cmd(req.as_bytes())?;
+        let resp = self.call_cpu_cmd(req)?;
+        Error::from_status(resp.status)?;
         Ok(Arc::new(VirtioGpuAddressSpace {
             device: self,
             object_id,
@@ -229,12 +277,13 @@ impl<T: VirtioGpuTransport> GenericDevice for VirtioGpu<T> {
             queue: object_id,
             _padding: 0,
         };
-        self.submit_encoded_cpu_cmd(req.as_bytes())?;
+        let resp = self.call_cpu_cmd(req)?;
+        Error::from_status(resp.status)?;
 
         let ring_size = validate_ring_buffer_len(&self.caps)?;
         let (bo_handle, res_handle) = self.transport.create_blob(0, ring_size)?;
         let mapping = self.transport.map_blob(bo_handle, ring_size)?;
-        let ring = unsafe { MagmaRingBuffer::from_raw_parts(mapping.as_ptr(), ring_size)? };
+        let ring = unsafe { MagmaRingBuffer::from_raw_parts(mapping.as_ptr(), ring_size, 0)? };
 
         let ring_idx =
             (self.ring_counter.fetch_add(1, Ordering::Relaxed) % (MAGMA_MAX_RINGS as u32 - 1)) + 1;
@@ -259,8 +308,9 @@ impl<T: VirtioGpuTransport> GenericDevice for VirtioGpu<T> {
         let map_info = create_info.cache_mode.map_info();
 
         let cmd = DeviceCreateBuffer {
-            header: MagmaCommandHeader::new(
+            header: MagmaCommandHeader::with_flags(
                 MAGMA_OPCODE_DEVICE_CREATE_BUFFER,
+                MAGMA_COMMAND_FLAG_GENERATE_REPLY,
                 std::mem::size_of::<DeviceCreateBuffer>() as u32,
             ),
             device: self.object_id,
@@ -273,7 +323,8 @@ impl<T: VirtioGpuTransport> GenericDevice for VirtioGpu<T> {
         let mut encoder = Encoder::from_slice(&mut buf);
         encoder.encode_device_create_buffer(&cmd)?;
         let written = encoder.bytes_written();
-        self.submit_encoded_cpu_cmd(&buf[..written])?;
+        let resp = self.call_cpu_cmd_encoded::<DeviceCreateBuffer>(&buf[..written])?;
+        Error::from_status(resp.status)?;
 
         Ok(Arc::new_cyclic(|weak| VirtioGpuBuffer {
             device: self,
@@ -345,8 +396,9 @@ impl<T: VirtioGpuTransport> GenericDevice for VirtioGpu<T> {
     ) -> Result<Arc<dyn BackendSemaphore>> {
         let object_id = self.transport.next_object_id();
         let cmd = DeviceCreateSemaphore {
-            header: MagmaCommandHeader::new(
+            header: MagmaCommandHeader::with_flags(
                 MAGMA_OPCODE_DEVICE_CREATE_SEMAPHORE,
+                MAGMA_COMMAND_FLAG_GENERATE_REPLY,
                 std::mem::size_of::<DeviceCreateSemaphore>() as u32,
             ),
             device: self.object_id,
@@ -359,7 +411,8 @@ impl<T: VirtioGpuTransport> GenericDevice for VirtioGpu<T> {
         let mut encoder = Encoder::from_slice(&mut buf);
         encoder.encode_device_create_semaphore(&cmd)?;
         let written = encoder.bytes_written();
-        self.submit_encoded_cpu_cmd(&buf[..written])?;
+        let resp = self.call_cpu_cmd_encoded::<DeviceCreateSemaphore>(&buf[..written])?;
+        Error::from_status(resp.status)?;
 
         let sync_type = MagmaSemaphoreType::from(info.semaphore_type);
         let guest_syncobj_handle = self.transport.syncobj_create(info.initial_point > 0)?;

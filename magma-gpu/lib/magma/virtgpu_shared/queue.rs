@@ -23,8 +23,10 @@ use crate::magma::protocol::MagmaWireSubmitInfoHeader;
 use crate::magma::protocol::MagmaWireSubmitMapBufferInfo;
 use crate::magma::protocol::MagmaWireSubmitSyncInfo;
 use crate::magma::protocol::MagmaWireSubmitSyncInfoHeader;
+use crate::magma::protocol::QueueCheckStatus;
 use crate::magma::protocol::QueueSubmit;
 use crate::magma::protocol::QueueSubmitHeader;
+use crate::magma::protocol::MAGMA_OPCODE_QUEUE_CHECK_STATUS;
 use crate::magma::protocol::MAGMA_OPCODE_QUEUE_SUBMIT;
 use crate::magma::protocol::MAGMA_TIMEOUT_INFINITE;
 use crate::magma::ring::MagmaRingBuffer;
@@ -269,6 +271,19 @@ impl<T: VirtioGpuTransport> GenericQueue for VirtioGpuQueue<T> {
         }
 
         Ok(())
+    }
+
+    fn check_status(&self) -> Result<()> {
+        let req = QueueCheckStatus {
+            header: MagmaCommandHeader::new(
+                MAGMA_OPCODE_QUEUE_CHECK_STATUS,
+                std::mem::size_of::<QueueCheckStatus>() as u32,
+            ),
+            queue: self.object_id,
+            _padding: 0,
+        };
+        let resp = self.device.call_cpu_cmd(req)?;
+        Error::from_status(resp.status)
     }
 }
 
