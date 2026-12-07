@@ -9,6 +9,7 @@ use magma_gpu::magma::decoder::decode;
 use magma_gpu::magma::protocol::*;
 use magma_gpu::magma::ring::MagmaRingBuffer;
 use magma_gpu::magma::ring::RingSeqno;
+use magma_gpu::magma::MagmaImportBufferInfo;
 use magma_gpu::magma::PhysicalDevice;
 use magma_gpu::util::AtomicMemorySentinel;
 use magma_gpu::util::Error as MagmaGpuError;
@@ -266,6 +267,44 @@ impl RutabagaContext for MagmaVirtioGpuContext {
                         .entry(ring_idx)
                         .or_default()
                         .push_back(handle);
+                }
+                MagmaProtocol::VirtioImportBuffer(import_cmd) => {
+                    self.drain_ring(0);
+                    let handle = {
+                        let resources = self.context_resources.lock().unwrap();
+                        let res = resources
+                            .get(&import_cmd.res_handle)
+                            .ok_or(RutabagaError::InvalidResourceId)?;
+                        res.handle.clone().ok_or(RutabagaError::InvalidResourceId)?
+                    };
+                    let dmabuf_handle = handle.try_clone_magma_handle()?;
+                    let dev = self
+                        .device_state
+                        .get_device()
+                        .ok_or(RutabagaError::InvalidResourceId)?;
+                    let create_info = MagmaCreateBufferInfo {
+                        header: MagmaStructureTypeHeader {
+                            stype: MAGMA_STRUCTURE_TYPE_CREATE_BUFFER_INFO,
+                            size: std::mem::size_of::<MagmaCreateBufferInfo>() as u32,
+                            p_next: 0,
+                        },
+                        size: import_cmd.size,
+                        alignment: 0,
+                        heap_mask: 0,
+                        cache_mode: import_cmd.cache_mode,
+                        flags: MagmaBufferFlag::External,
+                        vendor_flags: 0,
+                        _padding: 0,
+                    };
+                    let buffer = dev
+                        .import(MagmaImportBufferInfo {
+                            handle: dmabuf_handle,
+                            create_info,
+                        })
+                        .map_err(|_| RutabagaError::InvalidResourceId)?;
+                    self.device_state
+                        .buffers
+                        .insert(import_cmd.buffer_out, buffer);
                 }
                 _ => return Err(RutabagaError::InvalidCommandBuffer),
             }
