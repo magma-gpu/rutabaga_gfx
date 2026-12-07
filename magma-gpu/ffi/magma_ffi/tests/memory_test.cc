@@ -451,5 +451,220 @@ TEST_F(MagmaFfiTest, AddressSpaceGetProperties) {
     }
 }
 
+TEST_F(MagmaFfiTest, BufferGetProperties) {
+    constexpr uint64_t kSize = 16384;
+    auto create_info = MakeCreateBufferInfo(kSize, chosen_heap_mask_, chosen_cache_mode_, 0, 4096);
+    magma_buffer_t raw_buf = nullptr;
+    ASSERT_EQ(magma_device_create_buffer(device_, &create_info, &raw_buf), MAGMA_STATUS_SUCCESS);
+    ScopedBuffer buf(raw_buf);
+
+    auto make_props = [](void* p_next = nullptr) {
+        struct magma_buffer_properties props = {};
+        props.header.s_type = MAGMA_STRUCTURE_TYPE_BUFFER_PROPERTIES;
+        props.header.size = sizeof(props);
+        props.header.p_next = p_next;
+        return props;
+    };
+
+    auto make_image_props = [](const void* p_next = nullptr) {
+        struct magma_image_properties img_props = {};
+        img_props.header.s_type = MAGMA_STRUCTURE_TYPE_IMAGE_PROPERTIES;
+        img_props.header.size = sizeof(img_props);
+        img_props.header.p_next = p_next;
+        return img_props;
+    };
+
+    {
+        auto props = make_props();
+        ASSERT_EQ(magma_buffer_get_properties(buf.get(), &props), MAGMA_STATUS_SUCCESS);
+        EXPECT_EQ(props.header.s_type, MAGMA_STRUCTURE_TYPE_BUFFER_PROPERTIES);
+        EXPECT_EQ(props.header.size, sizeof(props));
+        EXPECT_EQ(props.header.p_next, nullptr);
+        EXPECT_EQ(props.size, kSize);
+        EXPECT_EQ(props.cache_mode, chosen_cache_mode_);
+    }
+
+    EXPECT_EQ(magma_buffer_get_properties(buf.get(), nullptr), MAGMA_STATUS_INVALID_ARGS);
+
+    {
+        auto bad_stype = make_props();
+        bad_stype.header.s_type = MAGMA_STRUCTURE_TYPE_CREATE_BUFFER_INFO;
+        EXPECT_EQ(magma_buffer_get_properties(buf.get(), &bad_stype), MAGMA_STATUS_INVALID_ARGS);
+    }
+    {
+        auto bad_size = make_props();
+        bad_size.header.size -= 4;
+        EXPECT_EQ(magma_buffer_get_properties(buf.get(), &bad_size), MAGMA_STATUS_INVALID_ARGS);
+    }
+    {
+        struct magma_structure_type_header unknown = {};
+        unknown.s_type = static_cast<magma_structure_type_t>(0xdeadbeefu);
+        unknown.size = sizeof(unknown);
+        auto props = make_props(&unknown);
+        EXPECT_EQ(magma_buffer_get_properties(buf.get(), &props), MAGMA_STATUS_INVALID_ARGS);
+    }
+    {
+        auto bad_img = make_image_props();
+        bad_img.header.size -= 4;
+        auto props = make_props(&bad_img);
+        EXPECT_EQ(magma_buffer_get_properties(buf.get(), &props), MAGMA_STATUS_INVALID_ARGS);
+    }
+    {
+        auto second = make_image_props();
+        auto first = make_image_props(&second);
+        auto props = make_props(&first);
+        EXPECT_EQ(magma_buffer_get_properties(buf.get(), &props), MAGMA_STATUS_INVALID_ARGS);
+    }
+    {
+        auto img_props = make_image_props();
+        auto props = make_props(&img_props);
+        EXPECT_EQ(magma_buffer_get_properties(buf.get(), &props), MAGMA_STATUS_INVALID_ARGS);
+    }
+
+    buf.ReleaseAndExpectSuccess();
+}
+
+TEST_F(MagmaFfiTest, ImageBuffer) {
+    constexpr uint32_t kDrmFormatAbgr8888 =
+        static_cast<uint32_t>('A') | (static_cast<uint32_t>('B') << 8) |
+        (static_cast<uint32_t>('2') << 16) | (static_cast<uint32_t>('4') << 24);
+
+    auto make_image_create = [](uint32_t width, uint32_t height, uint32_t layers,
+                                uint32_t drm_format, magma_image_usage_flags_t usage,
+                                const void* p_next = nullptr) {
+        struct magma_image_create_info info = {};
+        info.header.s_type = MAGMA_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+        info.header.size = sizeof(info);
+        info.header.p_next = p_next;
+        info.width = width;
+        info.height = height;
+        info.layers = layers;
+        info.drm_format = drm_format;
+        info.usage = usage;
+        info.modifier = 0;
+        return info;
+    };
+
+    auto make_image_props = [](const void* p_next = nullptr) {
+        struct magma_image_properties info = {};
+        info.header.s_type = MAGMA_STRUCTURE_TYPE_IMAGE_PROPERTIES;
+        info.header.size = sizeof(info);
+        info.header.p_next = p_next;
+        return info;
+    };
+
+    {
+        auto img_props = make_image_props();
+        auto info = MakeCreateBufferInfo(4096, 0, MAGMA_CACHE_MODE_NONE, 0, 4096, &img_props);
+        magma_buffer_t raw_buf = nullptr;
+        EXPECT_EQ(magma_device_create_buffer(device_, &info, &raw_buf), MAGMA_STATUS_INVALID_ARGS);
+        EXPECT_EQ(raw_buf, nullptr);
+    }
+    {
+        auto img_props = make_image_props();
+        auto img_create = make_image_create(256, 256, 1, kDrmFormatAbgr8888,
+                                            MAGMA_IMAGE_USAGE_FLAGS_LINEAR, &img_props);
+        auto info = MakeCreateBufferInfo(0, 0, MAGMA_CACHE_MODE_NONE, 0, 4096, &img_create);
+        magma_buffer_t raw_buf = nullptr;
+        EXPECT_EQ(magma_device_create_buffer(device_, &info, &raw_buf), MAGMA_STATUS_INVALID_ARGS);
+        EXPECT_EQ(raw_buf, nullptr);
+    }
+
+    {
+        auto img_create =
+            make_image_create(256, 256, 1, kDrmFormatAbgr8888, MAGMA_IMAGE_USAGE_FLAGS_LINEAR);
+        img_create.header.size -= 4;
+        auto info = MakeCreateBufferInfo(0, 0, MAGMA_CACHE_MODE_NONE, 0, 4096, &img_create);
+        magma_buffer_t raw_buf = nullptr;
+        EXPECT_EQ(magma_device_create_buffer(device_, &info, &raw_buf), MAGMA_STATUS_INVALID_ARGS);
+        EXPECT_EQ(raw_buf, nullptr);
+    }
+
+    {
+        auto second =
+            make_image_create(256, 256, 1, kDrmFormatAbgr8888, MAGMA_IMAGE_USAGE_FLAGS_LINEAR);
+        auto first = make_image_create(256, 256, 1, kDrmFormatAbgr8888,
+                                       MAGMA_IMAGE_USAGE_FLAGS_LINEAR, &second);
+        auto info = MakeCreateBufferInfo(0, 0, MAGMA_CACHE_MODE_NONE, 0, 4096, &first);
+        magma_buffer_t raw_buf = nullptr;
+        EXPECT_EQ(magma_device_create_buffer(device_, &info, &raw_buf), MAGMA_STATUS_INVALID_ARGS);
+        EXPECT_EQ(raw_buf, nullptr);
+    }
+    {
+        struct magma_handle dummy_handle = {-1, MAGMA_HANDLE_TYPE_MEM_DMABUF};
+        auto img_create =
+            make_image_create(256, 256, 1, kDrmFormatAbgr8888, MAGMA_IMAGE_USAGE_FLAGS_LINEAR);
+        auto import_ext = MakeImportHandleInfo(dummy_handle, &img_create);
+        auto info = MakeCreateBufferInfo(4096, 0, MAGMA_CACHE_MODE_NONE,
+                                         MAGMA_BUFFER_FLAG_EXTERNAL, 4096, &import_ext);
+        magma_buffer_t raw_buf = nullptr;
+        EXPECT_EQ(magma_device_create_buffer(device_, &info, &raw_buf), MAGMA_STATUS_INVALID_ARGS);
+        EXPECT_EQ(raw_buf, nullptr);
+    }
+
+    {
+        auto bad_width =
+            make_image_create(0, 256, 1, kDrmFormatAbgr8888, MAGMA_IMAGE_USAGE_FLAGS_LINEAR);
+        auto info = MakeCreateBufferInfo(0, 0, MAGMA_CACHE_MODE_NONE, 0, 4096, &bad_width);
+        magma_buffer_t raw_buf = nullptr;
+        EXPECT_EQ(magma_device_create_buffer(device_, &info, &raw_buf), MAGMA_STATUS_INVALID_ARGS);
+        EXPECT_EQ(raw_buf, nullptr);
+    }
+    {
+        auto bad_usage = make_image_create(256, 256, 1, kDrmFormatAbgr8888, 0x80000000u);
+        auto info = MakeCreateBufferInfo(0, 0, MAGMA_CACHE_MODE_NONE, 0, 4096, &bad_usage);
+        magma_buffer_t raw_buf = nullptr;
+        EXPECT_EQ(magma_device_create_buffer(device_, &info, &raw_buf), MAGMA_STATUS_INVALID_ARGS);
+        EXPECT_EQ(raw_buf, nullptr);
+    }
+
+    auto img_create = make_image_create(
+        256, 256, 1, kDrmFormatAbgr8888,
+        MAGMA_IMAGE_USAGE_FLAGS_LINEAR | MAGMA_IMAGE_USAGE_FLAGS_RENDER |
+            MAGMA_IMAGE_USAGE_FLAGS_SAMPLED);
+    auto info = MakeCreateBufferInfo(0, 0, MAGMA_CACHE_MODE_NONE,
+                                     MAGMA_BUFFER_FLAG_EXTERNAL | MAGMA_BUFFER_FLAG_SCANOUT, 4096,
+                                     &img_create);
+    magma_buffer_t raw_buf = nullptr;
+    const magma_status_t status = magma_device_create_buffer(device_, &info, &raw_buf);
+
+    if ((dev_info_.flags & MAGMA_PHYSICAL_DEVICE_FLAGS_IMAGE_ALLOC) != 0) {
+        ASSERT_EQ(status, MAGMA_STATUS_SUCCESS);
+        ScopedBuffer buf(raw_buf);
+        ASSERT_NE(buf.get(), nullptr);
+
+        auto img_props = make_image_props();
+        struct magma_buffer_properties props = {};
+        props.header.s_type = MAGMA_STRUCTURE_TYPE_BUFFER_PROPERTIES;
+        props.header.size = sizeof(props);
+        props.header.p_next = &img_props;
+        ASSERT_EQ(magma_buffer_get_properties(buf.get(), &props), MAGMA_STATUS_SUCCESS);
+        EXPECT_EQ(props.header.s_type, MAGMA_STRUCTURE_TYPE_BUFFER_PROPERTIES);
+        EXPECT_EQ(props.header.size, sizeof(props));
+        EXPECT_EQ(props.header.p_next, &img_props);
+        EXPECT_EQ(img_props.header.s_type, MAGMA_STRUCTURE_TYPE_IMAGE_PROPERTIES);
+        EXPECT_EQ(img_props.header.size, sizeof(img_props));
+        EXPECT_EQ(img_props.header.p_next, nullptr);
+        EXPECT_GE(props.size, 256u * 256u * 4u);
+        EXPECT_GE(img_props.num_planes, 1u);
+        EXPECT_GE(img_props.strides[0], 256u * 4u);
+
+        if (props.cache_mode != MAGMA_CACHE_MODE_NONE) {
+            struct magma_mapping mapping = {};
+            ASSERT_EQ(magma_buffer_map(buf.get(), &mapping), MAGMA_STATUS_SUCCESS);
+            ASSERT_NE(mapping.ptr, nullptr);
+            EXPECT_GE(mapping.size, props.size);
+            auto* words = static_cast<uint32_t*>(mapping.ptr);
+            words[0] = 0x31415926u;
+            EXPECT_EQ(words[0], 0x31415926u);
+            ASSERT_EQ(magma_buffer_unmap(buf.get()), MAGMA_STATUS_SUCCESS);
+        }
+        buf.ReleaseAndExpectSuccess();
+    } else {
+        EXPECT_EQ(status, MAGMA_STATUS_UNIMPLEMENTED);
+        EXPECT_EQ(raw_buf, nullptr);
+    }
+}
+
 }  // namespace
 }  // namespace magma_test
