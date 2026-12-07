@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: MIT
 
 use std::sync::Arc;
+use std::sync::Mutex;
 
 use magma_gpu::magma::encoder::Encoder;
 use magma_gpu::magma::enumerate_devices;
 use magma_gpu::magma::protocol::*;
+use magma_gpu::magma::MagmaPhysicalDeviceFlags;
 use magma_gpu::magma::MagmaVendorQueryValue;
 use magma_gpu::magma::PhysicalDevice;
 use magma_gpu::util::page_size;
@@ -17,12 +19,15 @@ use crate::magma::sync_thread::MagmaVirtioGpuSyncThread;
 use crate::magma::thread::MagmaVirtioGpuThreadPool;
 use crate::rutabaga_core::RutabagaComponent;
 use crate::rutabaga_core::RutabagaContext;
+use crate::rutabaga_gralloc::RutabagaGralloc;
+use crate::rutabaga_gralloc::RutabagaGrallocBackendFlags;
 use crate::rutabaga_utils::RutabagaFenceHandler;
 use crate::rutabaga_utils::RutabagaResult;
 
 pub struct MagmaVirtioGpu {
     caps_bytes: Vec<u8>,
     physical_devices: Vec<PhysicalDevice>,
+    gralloc: Option<Arc<Mutex<RutabagaGralloc>>>,
     _fence_handler: RutabagaFenceHandler,
     pool: Arc<MagmaVirtioGpuThreadPool>,
     sync_thread: Arc<MagmaVirtioGpuSyncThread>,
@@ -31,6 +36,7 @@ pub struct MagmaVirtioGpu {
 fn encode_capabilities(
     caps: &MagmaVirtCapabilities,
     devices: &[PhysicalDevice],
+    supports_image_alloc: bool,
 ) -> Result<Vec<u8>, MagmaGpuError> {
     let mut encoder = Encoder::new(Vec::new());
     let mut caps = *caps;
@@ -41,6 +47,9 @@ fn encode_capabilities(
         let mut info = *dev.info();
         info.header.stype = MAGMA_STRUCTURE_TYPE_PHYSICAL_DEVICE_INFO;
         info.header.size = std::mem::size_of::<MagmaPhysicalDeviceInfo>() as u32;
+        if supports_image_alloc {
+            info.flags |= MagmaPhysicalDeviceFlags::ImageAlloc;
+        }
         encoder.encode_physical_device_info(&info)?;
         if let Ok(mem_heaps) = dev.get_memory_heaps() {
             for mh in &mem_heaps {
@@ -113,6 +122,13 @@ impl MagmaVirtioGpu {
     /// Initializes the magma component.
     pub fn init(fence_handler: RutabagaFenceHandler) -> RutabagaResult<Box<dyn RutabagaComponent>> {
         let physical_devices = enumerate_devices(None).map_err(|_| MagmaGpuError::Unsupported)?;
+        let gralloc = if cfg!(target_os = "android") {
+            let gralloc = RutabagaGralloc::new(RutabagaGrallocBackendFlags::new())?;
+            Some(Arc::new(Mutex::new(gralloc)))
+        } else {
+            None
+        };
+        let supports_image_alloc = gralloc.is_some();
         let host_page_size = page_size().unwrap_or(4096) as u32;
         let caps = MagmaVirtCapabilities {
             capset_version: 1,
@@ -122,7 +138,7 @@ impl MagmaVirtioGpu {
             ..Default::default()
         };
 
-        let caps_bytes = encode_capabilities(&caps, &physical_devices)?;
+        let caps_bytes = encode_capabilities(&caps, &physical_devices, supports_image_alloc)?;
 
         let pool = MagmaVirtioGpuThreadPool::new();
         let sync_thread = Arc::new(MagmaVirtioGpuSyncThread::new(fence_handler.clone())?);
@@ -130,6 +146,7 @@ impl MagmaVirtioGpu {
         Ok(Box::new(MagmaVirtioGpu {
             caps_bytes,
             physical_devices,
+            gralloc,
             _fence_handler: fence_handler,
             pool,
             sync_thread,
@@ -157,6 +174,7 @@ impl RutabagaComponent for MagmaVirtioGpu {
             context_name,
             fence_handler,
             self.physical_devices.clone(),
+            self.gralloc.clone(),
             self.pool.clone(),
             self.sync_thread.clone(),
         )))

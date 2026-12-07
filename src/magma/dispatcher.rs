@@ -5,7 +5,10 @@ use std::sync::Arc;
 
 use log::warn;
 
+use crate::magma::device_state::HostBuffer;
 use crate::magma::device_state::MagmaDeviceState;
+use crate::magma::image::create_image_buffer;
+use crate::magma::image::decode_create_buffer_extensions;
 use crate::magma::submit::handle_queue_submit;
 use crate::rutabaga_utils::RutabagaError;
 use crate::rutabaga_utils::RutabagaResult;
@@ -229,8 +232,8 @@ impl MagmaDispatcher {
                     self.state.address_spaces.get(&cmd.address_space),
                     self.state.buffers.get(&cmd.buffer),
                 ) {
-                    (Some(addr_space), Some(buffer)) => match addr_space.map_buffer_gpu(
-                        &buffer,
+                    (Some(addr_space), Some(entry)) => match addr_space.map_buffer_gpu(
+                        &entry.buffer,
                         cmd.buffer_offset,
                         cmd.gpu_va,
                         cmd.size,
@@ -332,15 +335,26 @@ impl MagmaDispatcher {
                 }))
             }
             MagmaProtocol::DeviceCreateBuffer(cmd) => {
-                let status = match self.state.get_device() {
-                    Some(dev) => match dev.create_buffer(&cmd.info) {
-                        Ok(buffer) => {
-                            self.state.buffers.insert(cmd.buffer_out, buffer);
-                            MagmaStatus::Success
-                        }
-                        Err(err) => err.into(),
-                    },
-                    None => MagmaStatus::InvalidArgs,
+                let image = decode_create_buffer_extensions(reader, cmd.info.header.p_next)?;
+                let res = if let Some(image) = image {
+                    create_image_buffer(&self.state, &cmd, image)
+                } else {
+                    let mut info = cmd.info;
+                    info.header.p_next = 0;
+                    match self.state.get_device() {
+                        Some(dev) => dev
+                            .create_buffer(&info)
+                            .map(HostBuffer::new)
+                            .map_err(MagmaStatus::from),
+                        None => Err(MagmaStatus::InvalidArgs),
+                    }
+                };
+                let status = match res {
+                    Ok(buffer) => {
+                        self.state.buffers.insert(cmd.buffer_out, buffer);
+                        MagmaStatus::Success
+                    }
+                    Err(status) => status,
                 };
                 if wants_reply {
                     encode_reply(&MagmaProtocol::DeviceCreateBufferResp(
@@ -360,8 +374,15 @@ impl MagmaDispatcher {
             MagmaProtocol::BufferGetProperties(cmd) => {
                 let (status, mut properties, mut image_props) =
                     match self.state.buffers.get(&cmd.buffer) {
-                        Some(buffer) => match buffer.get_properties() {
-                            Ok((props, image_props)) => (MagmaStatus::Success, props, image_props),
+                        Some(entry) => match entry.buffer.get_properties() {
+                            Ok((props, native_image_props)) => {
+                                let image_props = entry
+                                    .gralloc
+                                    .as_ref()
+                                    .map(|g| g.image_properties)
+                                    .or(native_image_props);
+                                (MagmaStatus::Success, props, image_props)
+                            }
                             Err(err) => (err.into(), MagmaBufferProperties::default(), None),
                         },
                         None => (
