@@ -13,17 +13,20 @@ use magma_gpu::magma::encoder::Encoder;
 use magma_gpu::magma::protocol::AddressSpaceGetPropertiesResp;
 use magma_gpu::magma::protocol::AddressSpaceMapBufferResp;
 use magma_gpu::magma::protocol::AddressSpaceUnmapBufferResp;
+use magma_gpu::magma::protocol::BufferGetPropertiesResp;
 use magma_gpu::magma::protocol::DeviceCreateAddressSpaceResp;
 use magma_gpu::magma::protocol::DeviceCreateBufferResp;
 use magma_gpu::magma::protocol::DeviceCreateQueueResp;
 use magma_gpu::magma::protocol::DeviceCreateSemaphoreResp;
 use magma_gpu::magma::protocol::DeviceGetMemoryBudgetResp;
 use magma_gpu::magma::protocol::MagmaAddressSpaceProperties;
+use magma_gpu::magma::protocol::MagmaBufferProperties;
 use magma_gpu::magma::protocol::MagmaCommandHeader;
 use magma_gpu::magma::protocol::MagmaHeapBudget;
 use magma_gpu::magma::protocol::MagmaProtocol;
 use magma_gpu::magma::protocol::MagmaStatus;
 use magma_gpu::magma::protocol::MagmaStructureTypeHeader;
+use magma_gpu::magma::protocol::MagmaTaggedStructure;
 use magma_gpu::magma::protocol::MagmaVirtioSeqnoInfo;
 use magma_gpu::magma::protocol::PhysicalDeviceCreateDeviceResp;
 use magma_gpu::magma::protocol::QueueCheckStatusResp;
@@ -34,6 +37,7 @@ use magma_gpu::magma::protocol::SemaphoreTimelineSignalResp;
 use magma_gpu::magma::protocol::MAGMA_OPCODE_RESP_ADDRESS_SPACE_GET_PROPERTIES;
 use magma_gpu::magma::protocol::MAGMA_OPCODE_RESP_ADDRESS_SPACE_MAP_BUFFER;
 use magma_gpu::magma::protocol::MAGMA_OPCODE_RESP_ADDRESS_SPACE_UNMAP_BUFFER;
+use magma_gpu::magma::protocol::MAGMA_OPCODE_RESP_BUFFER_GET_PROPERTIES;
 use magma_gpu::magma::protocol::MAGMA_OPCODE_RESP_DEVICE_CREATE_ADDRESS_SPACE;
 use magma_gpu::magma::protocol::MAGMA_OPCODE_RESP_DEVICE_CREATE_BUFFER;
 use magma_gpu::magma::protocol::MAGMA_OPCODE_RESP_DEVICE_CREATE_QUEUE;
@@ -352,6 +356,39 @@ impl MagmaDispatcher {
                 } else {
                     Ok(None)
                 }
+            }
+            MagmaProtocol::BufferGetProperties(cmd) => {
+                let (status, mut properties, mut image_props) =
+                    match self.state.buffers.get(&cmd.buffer) {
+                        Some(buffer) => match buffer.get_properties() {
+                            Ok((props, image_props)) => (MagmaStatus::Success, props, image_props),
+                            Err(err) => (err.into(), MagmaBufferProperties::default(), None),
+                        },
+                        None => (
+                            MagmaStatus::InvalidArgs,
+                            MagmaBufferProperties::default(),
+                            None,
+                        ),
+                    };
+                if let Some(ref mut image_props) = image_props {
+                    // SAFETY: `image_props` stays alive on the stack until `encode_reply` completes.
+                    unsafe {
+                        properties.push_next(image_props);
+                    }
+                }
+                let res = encode_reply(&MagmaProtocol::BufferGetPropertiesResp(
+                    BufferGetPropertiesResp {
+                        header: MagmaCommandHeader::new(
+                            MAGMA_OPCODE_RESP_BUFFER_GET_PROPERTIES,
+                            std::mem::size_of::<BufferGetPropertiesResp>() as u32,
+                        ),
+                        status,
+                        _pad0: 0,
+                        properties,
+                    },
+                ));
+                let _ = &image_props;
+                res
             }
             MagmaProtocol::AddressSpaceRelease(cmd) => {
                 self.state.address_spaces.remove(&cmd.address_space);
