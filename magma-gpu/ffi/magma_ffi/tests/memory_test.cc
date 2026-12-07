@@ -376,5 +376,80 @@ TEST_F(MagmaFfiTest, BufferLifecycleLoop) {
     }
 }
 
+TEST_F(MagmaFfiTest, MemoryAllocationReplyAndBudget) {
+    // 1. Live memory budget query succeeds for every advertised heap and rejects out-of-range
+    //    heap indices with INVALID_ARGS.
+    uint32_t chosen_heap_idx = 0;
+    for (uint32_t i = 0; i < mem_props_.memory_heap_count; i++) {
+        struct magma_heap_budget budget = {};
+        ASSERT_EQ(magma_device_get_memory_budget(device_, i, &budget), MAGMA_STATUS_SUCCESS);
+        EXPECT_GT(budget.budget, 0u);
+        if ((chosen_heap_mask_ & (1u << i)) != 0) {
+            chosen_heap_idx = i;
+        }
+    }
+    {
+        struct magma_heap_budget invalid_budget = {};
+        EXPECT_EQ(
+            magma_device_get_memory_budget(device_, mem_props_.memory_heap_count, &invalid_budget),
+            MAGMA_STATUS_INVALID_ARGS);
+    }
+
+    // 2. Real allocation + CPU mapping + live memory budget reply.
+    constexpr uint64_t kAllocSize = 16ULL * 1024ULL * 1024ULL;
+    auto info = MakeCreateBufferInfo(kAllocSize, chosen_heap_mask_, chosen_cache_mode_);
+    {
+        ScopedBuffer buf;
+        ASSERT_EQ(magma_device_create_buffer(device_, &info, buf.out()), MAGMA_STATUS_SUCCESS);
+        ASSERT_NE(buf.get(), nullptr);
+
+        struct magma_mapping mapping = {};
+        ASSERT_EQ(magma_buffer_map(buf.get(), &mapping), MAGMA_STATUS_SUCCESS);
+        ASSERT_NE(mapping.ptr, nullptr);
+        ASSERT_GE(mapping.size, kAllocSize);
+        auto* words = static_cast<uint32_t*>(mapping.ptr);
+        words[0] = 0x11223344u;
+        words[kAllocSize / sizeof(uint32_t) - 1] = 0x55667788u;
+        EXPECT_EQ(words[0], 0x11223344u);
+        EXPECT_EQ(words[kAllocSize / sizeof(uint32_t) - 1], 0x55667788u);
+
+        struct magma_heap_budget budget = {};
+        ASSERT_EQ(magma_device_get_memory_budget(device_, chosen_heap_idx, &budget),
+                  MAGMA_STATUS_SUCCESS);
+        EXPECT_GT(budget.budget, 0u);
+        if (dev_info_.vendor_id == MAGMA_VENDOR_ID_AMD) {
+            EXPECT_GT(budget.usage, 0u);
+        }
+
+        ASSERT_EQ(magma_buffer_unmap(buf.get()), MAGMA_STATUS_SUCCESS);
+        buf.ReleaseAndExpectSuccess();
+    }
+
+    // 3. Oversized allocation must be rejected by the host backend and returned in the reply
+    //    (not silently accepted fire-and-forget).
+    auto huge_info =
+        MakeCreateBufferInfo(1ULL << 50, chosen_heap_mask_, chosen_cache_mode_, 0, 4096);
+    magma_buffer_t huge_buf = nullptr;
+    const magma_status_t huge_status = magma_device_create_buffer(device_, &huge_info, &huge_buf);
+    EXPECT_TRUE(huge_status == MAGMA_STATUS_MEMORY_ERROR ||
+                huge_status == MAGMA_STATUS_INVALID_ARGS)
+        << "unexpected status for 1 PiB allocation: " << huge_status;
+    EXPECT_EQ(huge_buf, nullptr);
+    if (huge_buf != nullptr) {
+        magma_buffer_release(&huge_buf);
+    }
+}
+
+TEST_F(MagmaFfiTest, AddressSpaceGetProperties) {
+    struct magma_address_space_properties props = {};
+    ASSERT_EQ(magma_address_space_get_properties(address_space_, &props), MAGMA_STATUS_SUCCESS);
+    EXPECT_EQ(props.header.s_type, MAGMA_STRUCTURE_TYPE_ADDRESS_SPACE_PROPERTIES);
+    EXPECT_EQ(props.header.size, sizeof(props));
+    EXPECT_GT(props.va_size, 0u);
+    EXPECT_GE(props.mem_alignment, 4096u);
+    EXPECT_GE(cmd_gpu_va_, props.va_start);
+    EXPECT_LE(cmd_gpu_va_ - props.va_start + cmd_buffer_size_, props.va_size);
+}
+
 }  // namespace
 }  // namespace magma_test

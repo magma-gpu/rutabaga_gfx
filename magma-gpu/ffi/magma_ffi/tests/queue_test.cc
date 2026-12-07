@@ -443,5 +443,46 @@ TEST_F(MagmaFfiTest, ConcurrentObjectLifecycleAndSubmits) {
     EXPECT_FALSE(failed.load());
 }
 
+TEST_F(MagmaFfiTest, QueueCheckStatus) {
+    // Check status on an idle healthy queue.
+    const magma_status_t idle_status = magma_queue_check_status(queue_);
+    if (dev_info_.vendor_id == MAGMA_VENDOR_ID_AMD ||
+        dev_info_.vendor_id == MAGMA_VENDOR_ID_INTEL ||
+        dev_info_.vendor_id == MAGMA_VENDOR_ID_ARM) {
+        EXPECT_EQ(idle_status, MAGMA_STATUS_SUCCESS);
+    } else {
+        EXPECT_TRUE(idle_status == MAGMA_STATUS_SUCCESS ||
+                    idle_status == MAGMA_STATUS_UNIMPLEMENTED);
+    }
+
+    // Submit a valid no-op command buffer, wait for completion, and re-check status.
+    auto addr_info = MakeSubmitAddressSpaceInfo(cmd_gpu_va_, 256);
+    auto submit_info = MakeSubmitInfo(&addr_info);
+    ScopedSemaphore done_sem;
+    magma_semaphore_t done_raw = nullptr;
+    if (SupportsBinary() && SupportsCpuWait()) {
+        ASSERT_EQ(CreateBinarySemaphore(MAGMA_SEMAPHORE_USE_FLAGS_FENCE, &done_sem),
+                  MAGMA_STATUS_SUCCESS);
+        done_raw = done_sem.get();
+        submit_info.sync_info.num_signal_semaphores = 1;
+        submit_info.sync_info.signal_semaphores = &done_raw;
+    }
+
+    ASSERT_EQ(magma_queue_submit(queue_, &submit_info), MAGMA_STATUS_SUCCESS);
+    if (done_raw != nullptr) {
+        ASSERT_EQ(magma_semaphore_wait(done_raw, kDefaultWaitTimeoutNs), MAGMA_STATUS_SUCCESS);
+    }
+
+    const magma_status_t post_submit_status = magma_queue_check_status(queue_);
+    if (dev_info_.vendor_id == MAGMA_VENDOR_ID_AMD ||
+        dev_info_.vendor_id == MAGMA_VENDOR_ID_INTEL ||
+        dev_info_.vendor_id == MAGMA_VENDOR_ID_ARM) {
+        EXPECT_EQ(post_submit_status, MAGMA_STATUS_SUCCESS);
+    } else {
+        EXPECT_TRUE(post_submit_status == MAGMA_STATUS_SUCCESS ||
+                    post_submit_status == MAGMA_STATUS_UNIMPLEMENTED);
+    }
+}
+
 }  // namespace
 }  // namespace magma_test
