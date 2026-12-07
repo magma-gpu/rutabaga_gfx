@@ -31,6 +31,7 @@ pub use sys::platform::descriptor::DEFAULT_RAW_DESCRIPTOR;
 pub use sys::platform::event::create_event_pair;
 pub use sys::platform::event::EventSignaler;
 pub use sys::platform::event::EventWaiter;
+pub use sys::platform::page_size;
 pub use sys::platform::pipe::create_pipe;
 pub use sys::platform::pipe::ReadPipe;
 pub use sys::platform::pipe::WritePipe;

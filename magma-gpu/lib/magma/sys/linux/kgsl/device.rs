@@ -50,6 +50,7 @@ use crate::magma::traits::MagmaVendorQueryResult;
 use crate::magma::traits::MagmaVendorQueryValue;
 use crate::magma::vendor::adreno::MagmaAdrenoDeviceInfo;
 use crate::magma::vendor::adreno::MAGMA_ADRENO_QUERY_DEVICE_INFO;
+use crate::util::page_size;
 use crate::util::Handle as MagmaGpuHandle;
 use crate::util::MemoryMapping;
 use crate::util::OwnedDescriptor;
@@ -250,7 +251,7 @@ impl GenericPhysicalDevice for KgslPhysicalDevice {
         Ok(MagmaAddressSpaceProperties::new(
             0x1_0000_0000,
             self.va_size,
-            4096,
+            page_size()?,
         ))
     }
 

@@ -19,6 +19,7 @@ use crate::magma::defines::MagmaSubmitPayload;
 use crate::magma::error::Error;
 use crate::magma::error::Result;
 use crate::magma::sys::linux::bindings::kgsl_bindings::*;
+use crate::util::round_up_to_page_size;
 use crate::util::AsRawDescriptor;
 use crate::util::FromRawDescriptor;
 use crate::util::Handle as MagmaGpuHandle;
@@ -190,7 +191,7 @@ ioctl_readwrite!(
 );
 
 pub fn dma_heap_alloc(size: u64) -> Result<OwnedDescriptor> {
-    let aligned_size = (size.max(4096) + 4095) & !4095;
+    let aligned_size = round_up_to_page_size(size.max(1))?;
     let heap_file = std::fs::OpenOptions::new()
         .read(true)
         .open("/dev/dma_heap/system")?;

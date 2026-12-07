@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use zerocopy::IntoBytes;
 
+use crate::util::page_size;
 use crate::util::Handle as MagmaGpuHandle;
 use crate::util::OwnedDescriptor;
 
@@ -124,7 +125,7 @@ impl GenericPhysicalDevice for PanthorPhysicalDevice {
         } else {
             1u64 << 48
         };
-        Ok(MagmaAddressSpaceProperties::new(0, va_size, 4096))
+        Ok(MagmaAddressSpaceProperties::new(0, va_size, page_size()?))
     }
 
     fn get_timestamp_properties(&self) -> Result<MagmaTimestampProperties> {

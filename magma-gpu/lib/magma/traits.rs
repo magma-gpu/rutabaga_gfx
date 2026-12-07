@@ -5,6 +5,7 @@ use std::any::Any;
 use std::sync::Arc;
 use std::time::Instant;
 
+use crate::util::page_size;
 use crate::util::Handle as MagmaGpuHandle;
 use crate::util::MappedRegion;
 
@@ -80,7 +81,11 @@ pub trait GenericPhysicalDevice {
     fn get_queue_family_properties(&self) -> Result<Vec<MagmaQueueFamilyProperties>>;
 
     fn get_address_space_properties(&self) -> Result<MagmaAddressSpaceProperties> {
-        Ok(MagmaAddressSpaceProperties::new(0, 1u64 << 48, 4096))
+        Ok(MagmaAddressSpaceProperties::new(
+            0,
+            1u64 << 48,
+            page_size().unwrap_or(4096),
+        ))
     }
 
     fn get_timestamp_properties(&self) -> Result<MagmaTimestampProperties> {

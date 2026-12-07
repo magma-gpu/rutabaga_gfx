@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Instant;
 
+use crate::util::page_size;
 use crate::util::Handle as MagmaGpuHandle;
 use crate::util::MappedRegion;
 use crate::util::Reader;
@@ -157,10 +158,10 @@ impl VirtGpuFeatures {
 }
 
 pub fn validate_ring_buffer_len(len: u64) -> Result<usize> {
-    const MIN_RING_BUFFER_LEN: u64 = 4096;
+    let min_len = page_size().unwrap_or(4096);
     const MAX_RING_BUFFER_LEN: u64 = 256 * 1024 * 1024; // 256 MB
 
-    if !(MIN_RING_BUFFER_LEN..=MAX_RING_BUFFER_LEN).contains(&len) || (len & 4095) != 0 {
+    if !(min_len..=MAX_RING_BUFFER_LEN).contains(&len) || (len & (min_len - 1)) != 0 {
         return Err(Error::InvalidArgs);
     }
 
@@ -270,10 +271,9 @@ impl<P: VirtioGpuPhysicalTransport> GenericPhysicalDevice for P {
     }
 
     fn get_address_space_properties(&self) -> Result<MagmaAddressSpaceProperties> {
-        Ok(self
-            .device()
-            .address_space_properties
-            .unwrap_or_else(|| MagmaAddressSpaceProperties::new(0, 1u64 << 48, 4096)))
+        Ok(self.device().address_space_properties.unwrap_or_else(|| {
+            MagmaAddressSpaceProperties::new(0, 1u64 << 48, page_size().unwrap_or(4096))
+        }))
     }
 
     fn get_timestamp_properties(&self) -> Result<MagmaTimestampProperties> {
