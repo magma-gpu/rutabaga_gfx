@@ -10,6 +10,8 @@ use crate::magma::defines::MagmaMappedMemoryRange;
 use crate::magma::error::Error;
 use crate::magma::error::Result;
 use crate::magma::protocol::MagmaGpuMapFlags;
+use crate::magma::sys::linux::dma_heap;
+use crate::magma::sys::linux::dma_heap::DmaHeap;
 use crate::magma::sys::linux::kgsl::ioctl;
 use crate::magma::traits::BackendAddressSpace;
 use crate::magma::traits::BackendBuffer;
@@ -122,11 +124,13 @@ impl BackendAddressSpace for KgslAddressSpace {}
 impl KgslBuffer {
     pub fn new(
         physical_device: Arc<dyn BackendPhysicalDevice>,
+        dma_heap: Option<&DmaHeap>,
         create_info: &MagmaCreateBufferInfo,
     ) -> Result<KgslBuffer> {
         let fd = physical_device.as_fd().unwrap();
 
-        if let Ok(dmabuf_fd) = ioctl::dma_heap_alloc(create_info.size) {
+        if let Some(dma_heap) = dma_heap {
+            let dmabuf_fd = dma_heap.alloc(create_info.size)?;
             let import_handle = MagmaGpuHandle {
                 os_handle: dmabuf_fd.try_clone()?,
                 handle_type: MAGMA_GPU_HANDLE_TYPE_MEM_DMABUF,
@@ -204,14 +208,14 @@ impl GenericBuffer for KgslBuffer {
 
     fn invalidate(&self, _sync_flags: u64, _ranges: &[MagmaMappedMemoryRange]) -> Result<()> {
         if let Some(ref dmabuf_fd) = self.dmabuf_fd {
-            ioctl::dmabuf_invalidate(dmabuf_fd.as_fd());
+            dma_heap::dmabuf_invalidate(dmabuf_fd.as_fd());
         }
         Ok(())
     }
 
     fn flush(&self, _sync_flags: u64, _ranges: &[MagmaMappedMemoryRange]) -> Result<()> {
         if let Some(ref dmabuf_fd) = self.dmabuf_fd {
-            ioctl::dmabuf_flush(dmabuf_fd.as_fd());
+            dma_heap::dmabuf_flush(dmabuf_fd.as_fd());
         }
         Ok(())
     }

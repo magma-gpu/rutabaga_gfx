@@ -28,6 +28,7 @@ use crate::magma::defines::MagmaTimestampProperties;
 use crate::magma::error::Error;
 use crate::magma::error::Result;
 use crate::magma::sys::linux::bindings::kgsl_bindings::*;
+use crate::magma::sys::linux::dma_heap::DmaHeap;
 use crate::magma::sys::linux::kgsl::ioctl;
 use crate::magma::sys::linux::kgsl::memory::KgslAddressSpace;
 use crate::magma::sys::linux::kgsl::memory::KgslBuffer;
@@ -117,6 +118,7 @@ const DEFAULT_KGSL_GPU_VA64_SIZE: u64 = 0x40_0000_0000; // 256 GiB
 #[derive(Debug)]
 pub struct KgslPhysicalDevice {
     node: LinuxDeviceNode,
+    dma_heap: Option<Arc<DmaHeap>>,
     gpu_id: u32,
     vbo_size: u64,
     adreno_info: MagmaAdrenoDeviceInfo,
@@ -125,13 +127,18 @@ pub struct KgslPhysicalDevice {
 
 pub struct Kgsl {
     physical_device: Arc<dyn BackendPhysicalDevice>,
+    dma_heap: Option<Arc<DmaHeap>>,
     mem_heaps: Vec<MagmaHeap>,
     vbo_size: u64,
     semaphore_notify: Arc<(Mutex<u64>, Condvar)>,
 }
 
 impl KgslPhysicalDevice {
-    pub fn new(path: PathBuf, descriptor: OwnedDescriptor) -> KgslPhysicalDevice {
+    pub fn new(
+        path: PathBuf,
+        descriptor: OwnedDescriptor,
+        dma_heap: Option<Arc<DmaHeap>>,
+    ) -> KgslPhysicalDevice {
         let fd = descriptor.as_fd();
         let devinfo = ioctl::get_devinfo(fd).unwrap_or_default();
         let chip_id = devinfo.chip_id as u64;
@@ -189,14 +196,10 @@ impl KgslPhysicalDevice {
 
         // 8 GiB unified memory heap
         let heap_size = 8 * 1024 * 1024 * 1024;
-        // When /dev/dma_heap/system is accessible, KgslBuffer::new allocates WB +
+        // When a dma-buf system heap is available, KgslBuffer::new allocates WB +
         // IOCOHERENT dma-bufs exclusively; advertising only WriteBackCoherent
         // keeps guest/host Virtio-GPU cacheability identical.
-        let has_dma_heap = std::fs::OpenOptions::new()
-            .read(true)
-            .open("/dev/dma_heap/system")
-            .is_ok();
-        let supported_cache_modes = if has_dma_heap {
+        let supported_cache_modes = if dma_heap.is_some() {
             MagmaCacheMode::WriteBackCoherent
         } else {
             MagmaCacheMode::WriteBackCoherent | MagmaCacheMode::WriteCombining
@@ -211,6 +214,7 @@ impl KgslPhysicalDevice {
 
         KgslPhysicalDevice {
             node: LinuxDeviceNode::new(path, descriptor),
+            dma_heap,
             gpu_id,
             vbo_size,
             adreno_info,
@@ -237,6 +241,7 @@ impl GenericPhysicalDevice for KgslPhysicalDevice {
             Arc::new(KgslDeviceDescriptor::new(fd));
         Ok(Arc::new(Kgsl::new(
             device_descriptor,
+            self.dma_heap.clone(),
             self.mem_heaps.clone(),
             self.vbo_size,
         )))
@@ -292,11 +297,13 @@ impl GenericPhysicalDevice for KgslPhysicalDevice {
 impl Kgsl {
     pub fn new(
         physical_device: Arc<dyn BackendPhysicalDevice>,
+        dma_heap: Option<Arc<DmaHeap>>,
         mem_heaps: Vec<MagmaHeap>,
         vbo_size: u64,
     ) -> Kgsl {
         Kgsl {
             physical_device,
+            dma_heap,
             mem_heaps,
             vbo_size,
             semaphore_notify: Arc::new((Mutex::new(0), Condvar::new())),
@@ -338,7 +345,11 @@ impl GenericDevice for Kgsl {
         self: Arc<Kgsl>,
         create_info: &MagmaCreateBufferInfo,
     ) -> Result<Arc<dyn BackendBuffer>> {
-        let buf = KgslBuffer::new(self.physical_device.clone(), create_info)?;
+        let buf = KgslBuffer::new(
+            self.physical_device.clone(),
+            self.dma_heap.as_deref(),
+            create_info,
+        )?;
         let buf: Arc<dyn BackendBuffer> = Arc::new(buf);
         self.physical_device.register_buffer(&buf);
         Ok(buf)
