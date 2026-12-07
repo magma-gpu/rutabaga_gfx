@@ -195,6 +195,17 @@ pub fn amdgpu_ctx_free(fd: BorrowedFd<'_>, ctx_id: u32) -> Result<()> {
     Ok(())
 }
 
+pub fn amdgpu_ctx_query_state2(fd: BorrowedFd<'_>, ctx_id: u32) -> Result<u64> {
+    let mut ctx_arg = drm_amdgpu_ctx::default();
+    ctx_arg.in_.op = AMDGPU_CTX_OP_QUERY_STATE2;
+    ctx_arg.in_.ctx_id = ctx_id;
+    // SAFETY: `fd` is valid and `ctx_arg` is stack-allocated.
+    unsafe {
+        drm_ioctl_amdgpu_ctx(fd, &mut ctx_arg)?;
+        Ok(ctx_arg.out.state.flags)
+    }
+}
+
 pub fn amdgpu_cs_submit(
     fd: BorrowedFd<'_>,
     ctx_id: u32,

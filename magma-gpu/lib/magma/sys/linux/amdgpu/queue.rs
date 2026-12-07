@@ -14,12 +14,18 @@ use crate::magma::error::Result;
 use crate::magma::sys::linux::amdgpu::ioctl::amdgpu_cs_submit;
 use crate::magma::sys::linux::amdgpu::ioctl::amdgpu_ctx_alloc;
 use crate::magma::sys::linux::amdgpu::ioctl::amdgpu_ctx_free;
+use crate::magma::sys::linux::amdgpu::ioctl::amdgpu_ctx_query_state2;
 use crate::magma::sys::linux::bindings::amdgpu_bindings::drm_amdgpu_cs_chunk;
 use crate::magma::sys::linux::bindings::amdgpu_bindings::drm_amdgpu_cs_chunk_ib;
 use crate::magma::sys::linux::bindings::amdgpu_bindings::drm_amdgpu_cs_chunk_syncobj;
 use crate::magma::sys::linux::bindings::amdgpu_bindings::AMDGPU_CHUNK_ID_IB;
 use crate::magma::sys::linux::bindings::amdgpu_bindings::AMDGPU_CHUNK_ID_SYNCOBJ_TIMELINE_SIGNAL;
 use crate::magma::sys::linux::bindings::amdgpu_bindings::AMDGPU_CHUNK_ID_SYNCOBJ_TIMELINE_WAIT;
+use crate::magma::sys::linux::bindings::amdgpu_bindings::AMDGPU_CTX_QUERY2_FLAGS_GUILTY;
+use crate::magma::sys::linux::bindings::amdgpu_bindings::AMDGPU_CTX_QUERY2_FLAGS_RAS_UE;
+use crate::magma::sys::linux::bindings::amdgpu_bindings::AMDGPU_CTX_QUERY2_FLAGS_RESET;
+use crate::magma::sys::linux::bindings::amdgpu_bindings::AMDGPU_CTX_QUERY2_FLAGS_RESET_IN_PROGRESS;
+use crate::magma::sys::linux::bindings::amdgpu_bindings::AMDGPU_CTX_QUERY2_FLAGS_VRAMLOST;
 use crate::magma::sys::linux::bindings::amdgpu_bindings::AMDGPU_HW_IP_GFX;
 use crate::magma::sys::linux::DRM_SYNCOBJ_WAIT_FLAGS_WAIT_FOR_SUBMIT;
 use crate::magma::traits::BackendAddressSpace;
@@ -165,6 +171,20 @@ impl GenericQueue for AmdGpuQueue {
         }
 
         amdgpu_cs_submit(fd, self.context_id, &chunks)
+    }
+
+    fn check_status(&self) -> Result<()> {
+        let fd = self.physical_device.as_fd().unwrap();
+        let flags = amdgpu_ctx_query_state2(fd, self.context_id)?;
+        let reset_mask = (AMDGPU_CTX_QUERY2_FLAGS_RESET
+            | AMDGPU_CTX_QUERY2_FLAGS_VRAMLOST
+            | AMDGPU_CTX_QUERY2_FLAGS_GUILTY
+            | AMDGPU_CTX_QUERY2_FLAGS_RAS_UE
+            | AMDGPU_CTX_QUERY2_FLAGS_RESET_IN_PROGRESS) as u64;
+        if (flags & reset_mask) != 0 {
+            return Err(Error::ContextKilled);
+        }
+        Ok(())
     }
 }
 
