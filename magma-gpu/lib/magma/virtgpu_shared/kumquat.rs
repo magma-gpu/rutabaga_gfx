@@ -57,6 +57,10 @@ impl BackendPhysicalDevice for KumquatVirtioGpuPhysicalDevice {}
 impl VirtioGpuPhysicalTransport for KumquatVirtioGpuPhysicalDevice {
     type Transport = KumquatVirtioGpu;
 
+    fn caps(&self) -> &MagmaVirtCapabilities {
+        &self.caps
+    }
+
     fn device(&self) -> &DecodedPhysicalDevice {
         &self.device
     }

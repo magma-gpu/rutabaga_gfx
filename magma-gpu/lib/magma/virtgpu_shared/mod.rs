@@ -157,8 +157,18 @@ impl VirtGpuFeatures {
     }
 }
 
-pub fn validate_ring_buffer_len(len: u64) -> Result<usize> {
-    let min_len = page_size().unwrap_or(4096);
+pub fn effective_page_size(caps: &MagmaVirtCapabilities) -> Result<u64> {
+    let host_page = caps.host_page_size as u64;
+    if host_page < 4096 || !host_page.is_power_of_two() {
+        return Err(Error::InvalidArgs);
+    }
+    let guest_page = page_size().unwrap_or(4096);
+    Ok(host_page.max(guest_page))
+}
+
+pub fn validate_ring_buffer_len(caps: &MagmaVirtCapabilities) -> Result<usize> {
+    let min_len = effective_page_size(caps)?;
+    let len = caps.ring_buffer_len;
     const MAX_RING_BUFFER_LEN: u64 = 256 * 1024 * 1024; // 256 MB
 
     if !(min_len..=MAX_RING_BUFFER_LEN).contains(&len) || (len & (min_len - 1)) != 0 {
@@ -176,7 +186,7 @@ pub fn decode_capabilities(buf: &[u8]) -> Result<DecodedCapabilities> {
     while let Some(ext) = decode_extensible_struct(&mut reader) {
         match ext {
             MagmaExtensibleStruct::VirtCapabilities(caps) => {
-                validate_ring_buffer_len(caps.ring_buffer_len)?;
+                validate_ring_buffer_len(&caps)?;
                 decoded.caps = caps;
             }
             MagmaExtensibleStruct::PhysicalDeviceInfo(info) => {
@@ -232,7 +242,7 @@ pub fn decode_capabilities(buf: &[u8]) -> Result<DecodedCapabilities> {
         decoded.devices.push(dev);
     }
 
-    validate_ring_buffer_len(decoded.caps.ring_buffer_len)?;
+    validate_ring_buffer_len(&decoded.caps)?;
     if decoded.devices.len() != decoded.caps.num_physical_devices as usize {
         return Err(Error::InvalidArgs);
     }
@@ -242,6 +252,7 @@ pub fn decode_capabilities(buf: &[u8]) -> Result<DecodedCapabilities> {
 
 pub trait VirtioGpuPhysicalTransport: Send + Sync + 'static {
     type Transport: VirtioGpuTransport;
+    fn caps(&self) -> &MagmaVirtCapabilities;
     fn device(&self) -> &DecodedPhysicalDevice;
     fn open_transport(&self) -> Result<Arc<Self::Transport>>;
 }
@@ -271,9 +282,13 @@ impl<P: VirtioGpuPhysicalTransport> GenericPhysicalDevice for P {
     }
 
     fn get_address_space_properties(&self) -> Result<MagmaAddressSpaceProperties> {
-        Ok(self.device().address_space_properties.unwrap_or_else(|| {
-            MagmaAddressSpaceProperties::new(0, 1u64 << 48, page_size().unwrap_or(4096))
-        }))
+        let min_align = effective_page_size(self.caps())?;
+        let mut props = self
+            .device()
+            .address_space_properties
+            .unwrap_or_else(|| MagmaAddressSpaceProperties::new(0, 1u64 << 48, min_align));
+        props.mem_alignment = props.mem_alignment.max(min_align);
+        Ok(props)
     }
 
     fn get_timestamp_properties(&self) -> Result<MagmaTimestampProperties> {

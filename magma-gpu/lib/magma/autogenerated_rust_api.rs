@@ -338,6 +338,7 @@ impl MagmaVirtCapabilities {
         capset_version: u32,
         num_physical_devices: u32,
         blob_preference: VirtioGpuBlobPreference,
+        host_page_size: u32,
         ring_buffer_len: u64,
     ) -> MagmaVirtCapabilities {
         MagmaVirtCapabilities {
@@ -349,8 +350,8 @@ impl MagmaVirtCapabilities {
             capset_version,
             num_physical_devices,
             blob_preference,
+            host_page_size,
             ring_buffer_len,
-            ..Default::default()
         }
     }
 

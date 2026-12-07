@@ -713,7 +713,7 @@ pub struct MagmaVirtCapabilities {
     pub capset_version: u32,
     pub num_physical_devices: u32,
     pub blob_preference: VirtioGpuBlobPreference,
-    pub _pad0: u32,
+    pub host_page_size: u32,
     pub ring_buffer_len: u64,
 }
 

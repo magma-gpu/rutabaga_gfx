@@ -73,7 +73,7 @@ impl<T: VirtioGpuTransport> VirtioGpu<T> {
     pub fn new(transport: Arc<T>) -> Result<VirtioGpu<T>> {
         transport.init_context()?;
 
-        let ring_size = validate_ring_buffer_len(transport.caps().ring_buffer_len)?;
+        let ring_size = validate_ring_buffer_len(transport.caps())?;
         let (cpu_bo_handle, cpu_res_handle) = transport.create_blob(0, ring_size)?;
         let cpu_mapping = transport.map_blob(cpu_bo_handle, ring_size)?;
         let cpu_ring = unsafe { MagmaRingBuffer::from_raw_parts(cpu_mapping.as_ptr(), ring_size)? };
@@ -236,7 +236,7 @@ impl<T: VirtioGpuTransport> GenericDevice for VirtioGpu<T> {
         };
         self.submit_encoded_cpu_cmd(req.as_bytes())?;
 
-        let ring_size = validate_ring_buffer_len(self.caps.ring_buffer_len)?;
+        let ring_size = validate_ring_buffer_len(&self.caps)?;
         let (bo_handle, res_handle) = self.transport.create_blob(0, ring_size)?;
         let mapping = self.transport.map_blob(bo_handle, ring_size)?;
         let ring = unsafe { MagmaRingBuffer::from_raw_parts(mapping.as_ptr(), ring_size)? };

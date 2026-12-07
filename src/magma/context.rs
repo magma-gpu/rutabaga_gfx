@@ -21,7 +21,7 @@ use magma_gpu::util::MAGMA_GPU_HANDLE_TYPE_MEM_SHM;
 use crate::context_common::ContextResource;
 use crate::context_common::ContextResources;
 use crate::handle::RutabagaHandle;
-use crate::magma::component::RING_BUFFER_SIZE;
+use crate::magma::component::ring_buffer_len;
 use crate::magma::device_state::MagmaDeviceState;
 use crate::magma::sync_thread::MagmaVirtioGpuSyncThread;
 use crate::magma::thread::MagmaRingChannel;
@@ -207,7 +207,7 @@ impl RutabagaContext for MagmaVirtioGpuContext {
                     // Map ring buffer and sentinel word
                     let ring_mapping = MemoryMapping::from_safe_descriptor(
                         desc1,
-                        RING_BUFFER_SIZE as usize,
+                        ring_buffer_len() as usize,
                         RUTABAGA_MAP_ACCESS_RW | RUTABAGA_MAP_CACHE_CACHED,
                     )?;
                     let sentinel_mapping = MemoryMapping::from_safe_descriptor(
