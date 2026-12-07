@@ -5,6 +5,8 @@ ffi/target/
 magma-gpu/target/
 magma-gpu/ffi/magma_ffi/target/
 Cargo.lock
+__pycache__/
+*.pyc
 subprojects/*
 !subprojects/*.wrap
 !subprojects/packagefiles
