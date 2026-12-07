@@ -17,6 +17,7 @@ use thiserror::Error;
 pub enum BroccoliniError {
     #[error("probe child returned no capsets")]
     EmptyCapsetsFromProbeChild,
+    #[cfg(any(target_os = "android", target_os = "linux"))]
     #[error("failed to fork worker: {0}")]
     FailedToForkWorker(#[source] std::io::Error),
     #[error("invalid or disabled capset id {0} in CtxCreate")]
