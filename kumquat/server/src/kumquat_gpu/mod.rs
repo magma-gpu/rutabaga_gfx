@@ -101,7 +101,6 @@ fn launch_broccolini(
     cmd.spawn()
         .map_err(KumquatGpuError::FailedToLaunchBroccolini)?;
 
-    drop(child_tube);
     Ok(parent_fd)
 }
 
