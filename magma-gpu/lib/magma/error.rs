@@ -128,6 +128,21 @@ impl From<Error> for MagmaStatus {
     }
 }
 
+impl Error {
+    pub fn from_status(status: MagmaStatus) -> Result<()> {
+        match status {
+            MagmaStatus::Success => Ok(()),
+            MagmaStatus::Incomplete | MagmaStatus::InternalError => Err(Error::InternalError),
+            MagmaStatus::InvalidArgs => Err(Error::InvalidArgs),
+            MagmaStatus::AccessDenied => Err(Error::AccessDenied),
+            MagmaStatus::MemoryError => Err(Error::MemoryError),
+            MagmaStatus::ContextKilled => Err(Error::ContextKilled),
+            MagmaStatus::TimedOut => Err(Error::TimedOut),
+            MagmaStatus::Unimplemented => Err(Error::Unimplemented),
+        }
+    }
+}
+
 impl From<Error> for i32 {
     fn from(e: Error) -> i32 {
         MagmaStatus::from(e) as i32

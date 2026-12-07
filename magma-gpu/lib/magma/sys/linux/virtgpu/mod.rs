@@ -60,7 +60,6 @@ pub struct DrmVirtioGpuPhysicalDevice {
 pub struct DrmVirtioGpu {
     descriptor: LinuxDescriptor,
     pub caps: MagmaVirtCapabilities,
-    pub device: DecodedPhysicalDevice,
     pub pdev_idx: u32,
     pub next_object_id: AtomicU32,
 }
@@ -126,7 +125,6 @@ impl VirtioGpuPhysicalTransport for DrmVirtioGpuPhysicalDevice {
         Ok(Arc::new(DrmVirtioGpu {
             descriptor: LinuxDescriptor::new(fd),
             caps: self.caps,
-            device: self.device.clone(),
             pdev_idx: self.pdev_idx,
             next_object_id: AtomicU32::new(1),
         }))
@@ -142,10 +140,6 @@ impl PlatformPhysicalDevice for DrmVirtioGpu {
 impl VirtioGpuTransport for DrmVirtioGpu {
     fn caps(&self) -> &MagmaVirtCapabilities {
         &self.caps
-    }
-
-    fn device(&self) -> &DecodedPhysicalDevice {
-        &self.device
     }
 
     fn pdev_idx(&self) -> u32 {

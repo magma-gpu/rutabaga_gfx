@@ -8,14 +8,46 @@ use log::warn;
 use crate::magma::device_state::MagmaDeviceState;
 use crate::rutabaga_utils::RutabagaError;
 use crate::rutabaga_utils::RutabagaResult;
+use magma_gpu::magma::protocol::AddressSpaceGetPropertiesResp;
+use magma_gpu::magma::protocol::AddressSpaceMapBufferResp;
+use magma_gpu::magma::protocol::AddressSpaceUnmapBufferResp;
+use magma_gpu::magma::protocol::DeviceCreateAddressSpaceResp;
+use magma_gpu::magma::protocol::DeviceCreateBufferResp;
+use magma_gpu::magma::protocol::DeviceCreateQueueResp;
+use magma_gpu::magma::protocol::DeviceCreateSemaphoreResp;
+use magma_gpu::magma::protocol::DeviceGetMemoryBudgetResp;
+use magma_gpu::magma::protocol::MagmaAddressSpaceProperties;
+use magma_gpu::magma::protocol::MagmaCommandHeader;
+use magma_gpu::magma::protocol::MagmaHeapBudget;
 use magma_gpu::magma::protocol::MagmaProtocol;
+use magma_gpu::magma::protocol::MagmaStatus;
 use magma_gpu::magma::protocol::MagmaStructureTypeHeader;
 use magma_gpu::magma::protocol::MagmaSubmitAddressSpaceInfo;
 use magma_gpu::magma::protocol::MagmaSubmitUnmapBufferInfo;
 use magma_gpu::magma::protocol::MagmaVirtioSeqnoInfo;
 use magma_gpu::magma::protocol::MagmaWireSubmitBufferInfo;
 use magma_gpu::magma::protocol::MagmaWireSubmitMapBufferInfo;
+use magma_gpu::magma::protocol::PhysicalDeviceCreateDeviceResp;
+use magma_gpu::magma::protocol::QueueCheckStatusResp;
 use magma_gpu::magma::protocol::QueueSubmit;
+use magma_gpu::magma::protocol::QueueSubmitResp;
+use magma_gpu::magma::protocol::SemaphoreResetResp;
+use magma_gpu::magma::protocol::SemaphoreSignalResp;
+use magma_gpu::magma::protocol::SemaphoreTimelineSignalResp;
+use magma_gpu::magma::protocol::MAGMA_OPCODE_RESP_ADDRESS_SPACE_GET_PROPERTIES;
+use magma_gpu::magma::protocol::MAGMA_OPCODE_RESP_ADDRESS_SPACE_MAP_BUFFER;
+use magma_gpu::magma::protocol::MAGMA_OPCODE_RESP_ADDRESS_SPACE_UNMAP_BUFFER;
+use magma_gpu::magma::protocol::MAGMA_OPCODE_RESP_DEVICE_CREATE_ADDRESS_SPACE;
+use magma_gpu::magma::protocol::MAGMA_OPCODE_RESP_DEVICE_CREATE_BUFFER;
+use magma_gpu::magma::protocol::MAGMA_OPCODE_RESP_DEVICE_CREATE_QUEUE;
+use magma_gpu::magma::protocol::MAGMA_OPCODE_RESP_DEVICE_CREATE_SEMAPHORE;
+use magma_gpu::magma::protocol::MAGMA_OPCODE_RESP_DEVICE_GET_MEMORY_BUDGET;
+use magma_gpu::magma::protocol::MAGMA_OPCODE_RESP_PHYSICAL_DEVICE_CREATE_DEVICE;
+use magma_gpu::magma::protocol::MAGMA_OPCODE_RESP_QUEUE_CHECK_STATUS;
+use magma_gpu::magma::protocol::MAGMA_OPCODE_RESP_QUEUE_SUBMIT;
+use magma_gpu::magma::protocol::MAGMA_OPCODE_RESP_SEMAPHORE_RESET;
+use magma_gpu::magma::protocol::MAGMA_OPCODE_RESP_SEMAPHORE_SIGNAL;
+use magma_gpu::magma::protocol::MAGMA_OPCODE_RESP_SEMAPHORE_TIMELINE_SIGNAL;
 use magma_gpu::magma::protocol::MAGMA_STRUCTURE_TYPE_SUBMIT_ADDRESS_SPACE_INFO;
 use magma_gpu::magma::protocol::MAGMA_STRUCTURE_TYPE_SUBMIT_BUFFER_INFO;
 use magma_gpu::magma::protocol::MAGMA_STRUCTURE_TYPE_SUBMIT_MAP_BUFFER_INFO;
@@ -110,6 +142,13 @@ fn decode_submit_extensions(
     Ok(wire_exts)
 }
 
+pub enum DispatchOutcome {
+    /// Cross-ring dependency is unmet; caller should park without executing or advancing seqno.
+    Blocked(RingSeqno),
+    /// Command finished executing; optionally produced a response message for the reply buffer.
+    Completed(Option<MagmaProtocol>),
+}
+
 pub struct MagmaDispatcher {
     state: Arc<MagmaDeviceState>,
     default_queue_id: u32,
@@ -123,13 +162,11 @@ impl MagmaDispatcher {
         }
     }
 
-    /// Returns `Ok(Some(dep))` if a cross-ring dependency is unmet, leaving the command
-    /// unexecuted so the caller can park without blocking a worker.
     pub fn dispatch(
         &self,
         msg: MagmaProtocol,
         reader: &mut Reader,
-    ) -> RutabagaResult<Option<RingSeqno>> {
+    ) -> RutabagaResult<DispatchOutcome> {
         let mut cmd_next = msg.header().p_next;
         while cmd_next != 0 {
             let hdr = reader
@@ -145,164 +182,403 @@ impl MagmaDispatcher {
                     if dep.ring_idx != self.default_queue_id
                         && !self.state.is_ring_seqno_completed(dep)
                     {
-                        return Ok(Some(dep));
+                        return Ok(DispatchOutcome::Blocked(dep));
                     }
                 }
                 _ => return Err(RutabagaError::InvalidCommandBuffer),
             }
         }
-        self.dispatch_command(msg, reader)?;
-        Ok(None)
+        let wants_reply = msg.wants_reply();
+        if (wants_reply && !msg.supports_reply()) || (msg.requires_reply() && !wants_reply) {
+            return Err(RutabagaError::InvalidCommandBuffer);
+        }
+        let reply = self.dispatch_command(msg, reader, wants_reply)?;
+        Ok(DispatchOutcome::Completed(reply))
     }
 
-    fn dispatch_command(&self, msg: MagmaProtocol, reader: &mut Reader) -> RutabagaResult<()> {
+    fn dispatch_command(
+        &self,
+        msg: MagmaProtocol,
+        reader: &mut Reader,
+        wants_reply: bool,
+    ) -> RutabagaResult<Option<MagmaProtocol>> {
         match msg {
             MagmaProtocol::PhysicalDeviceCreateDevice(cmd) => {
-                let pdev_idx = cmd.physical_device as usize;
-
-                if pdev_idx >= self.state.physical_devices.len() {
-                    return Err(RutabagaError::InvalidResourceId);
+                let status = match self
+                    .state
+                    .physical_devices
+                    .get(cmd.physical_device as usize)
+                {
+                    Some(pdev) => match pdev.create_device() {
+                        Ok(dev) => {
+                            self.state.set_device(dev);
+                            MagmaStatus::Success
+                        }
+                        Err(err) => err.into(),
+                    },
+                    None => MagmaStatus::InvalidArgs,
+                };
+                if wants_reply {
+                    Ok(Some(MagmaProtocol::PhysicalDeviceCreateDeviceResp(
+                        PhysicalDeviceCreateDeviceResp {
+                            header: MagmaCommandHeader::new(
+                                MAGMA_OPCODE_RESP_PHYSICAL_DEVICE_CREATE_DEVICE,
+                                std::mem::size_of::<PhysicalDeviceCreateDeviceResp>() as u32,
+                            ),
+                            status,
+                            _padding: 0,
+                        },
+                    )))
+                } else {
+                    Ok(None)
                 }
-                let pdev = &self.state.physical_devices[pdev_idx];
-                let dev = pdev
-                    .create_device()
-                    .map_err(|_| RutabagaError::InvalidResourceId)?;
-                self.state.set_device(dev);
-                Ok(())
+            }
+            MagmaProtocol::DeviceGetMemoryBudget(cmd) => {
+                let (status, budget) = match self.state.get_device() {
+                    Some(dev) => match dev.get_memory_budget(cmd.heap_idx) {
+                        Ok(budget) => (MagmaStatus::Success, budget),
+                        Err(err) => (err.into(), MagmaHeapBudget::default()),
+                    },
+                    None => (MagmaStatus::InvalidArgs, MagmaHeapBudget::default()),
+                };
+                Ok(Some(MagmaProtocol::DeviceGetMemoryBudgetResp(
+                    DeviceGetMemoryBudgetResp {
+                        header: MagmaCommandHeader::new(
+                            MAGMA_OPCODE_RESP_DEVICE_GET_MEMORY_BUDGET,
+                            std::mem::size_of::<DeviceGetMemoryBudgetResp>() as u32,
+                        ),
+                        status,
+                        _pad0: 0,
+                        budget,
+                    },
+                )))
             }
             MagmaProtocol::DeviceCreateAddressSpace(cmd) => {
-                let dev = self
-                    .state
-                    .get_device()
-                    .ok_or(RutabagaError::InvalidResourceId)?;
-                let addr_space = dev
-                    .create_address_space()
-                    .map_err(|_| RutabagaError::InvalidResourceId)?;
-                self.state
-                    .address_spaces
-                    .insert(cmd.address_space, addr_space);
-                Ok(())
+                let status = match self.state.get_device() {
+                    Some(dev) => match dev.create_address_space() {
+                        Ok(addr_space) => {
+                            self.state
+                                .address_spaces
+                                .insert(cmd.address_space, addr_space);
+                            MagmaStatus::Success
+                        }
+                        Err(err) => err.into(),
+                    },
+                    None => MagmaStatus::InvalidArgs,
+                };
+                if wants_reply {
+                    Ok(Some(MagmaProtocol::DeviceCreateAddressSpaceResp(
+                        DeviceCreateAddressSpaceResp {
+                            header: MagmaCommandHeader::new(
+                                MAGMA_OPCODE_RESP_DEVICE_CREATE_ADDRESS_SPACE,
+                                std::mem::size_of::<DeviceCreateAddressSpaceResp>() as u32,
+                            ),
+                            status,
+                            _padding: 0,
+                        },
+                    )))
+                } else {
+                    Ok(None)
+                }
+            }
+            MagmaProtocol::AddressSpaceGetProperties(cmd) => {
+                let (status, properties) = match self.state.address_spaces.get(&cmd.address_space) {
+                    Some(addr_space) => match addr_space.get_properties() {
+                        Ok(props) => (MagmaStatus::Success, props),
+                        Err(err) => (err.into(), MagmaAddressSpaceProperties::default()),
+                    },
+                    None => (
+                        MagmaStatus::InvalidArgs,
+                        MagmaAddressSpaceProperties::default(),
+                    ),
+                };
+                Ok(Some(MagmaProtocol::AddressSpaceGetPropertiesResp(
+                    AddressSpaceGetPropertiesResp {
+                        header: MagmaCommandHeader::new(
+                            MAGMA_OPCODE_RESP_ADDRESS_SPACE_GET_PROPERTIES,
+                            std::mem::size_of::<AddressSpaceGetPropertiesResp>() as u32,
+                        ),
+                        status,
+                        _pad0: 0,
+                        properties,
+                    },
+                )))
             }
             MagmaProtocol::AddressSpaceMapBuffer(cmd) => {
-                let addr_space = self
-                    .state
-                    .address_spaces
-                    .get(&cmd.address_space)
-                    .ok_or(RutabagaError::InvalidResourceId)?;
-                let buffer = self
-                    .state
-                    .buffers
-                    .get(&cmd.buffer)
-                    .ok_or(RutabagaError::InvalidResourceId)?;
-                addr_space
-                    .map_buffer_gpu(&buffer, cmd.buffer_offset, cmd.gpu_va, cmd.size, cmd.flags)
-                    .map_err(|_| RutabagaError::InvalidResourceId)?;
-                Ok(())
+                let status = match (
+                    self.state.address_spaces.get(&cmd.address_space),
+                    self.state.buffers.get(&cmd.buffer),
+                ) {
+                    (Some(addr_space), Some(buffer)) => match addr_space.map_buffer_gpu(
+                        &buffer,
+                        cmd.buffer_offset,
+                        cmd.gpu_va,
+                        cmd.size,
+                        cmd.flags,
+                    ) {
+                        Ok(()) => MagmaStatus::Success,
+                        Err(err) => err.into(),
+                    },
+                    _ => MagmaStatus::InvalidArgs,
+                };
+                if wants_reply {
+                    Ok(Some(MagmaProtocol::AddressSpaceMapBufferResp(
+                        AddressSpaceMapBufferResp {
+                            header: MagmaCommandHeader::new(
+                                MAGMA_OPCODE_RESP_ADDRESS_SPACE_MAP_BUFFER,
+                                std::mem::size_of::<AddressSpaceMapBufferResp>() as u32,
+                            ),
+                            status,
+                            _padding: 0,
+                        },
+                    )))
+                } else if status == MagmaStatus::Success {
+                    Ok(None)
+                } else {
+                    Err(RutabagaError::InvalidResourceId)
+                }
             }
             MagmaProtocol::AddressSpaceUnmapBuffer(cmd) => {
-                let addr_space = self
-                    .state
-                    .address_spaces
-                    .get(&cmd.address_space)
-                    .ok_or(RutabagaError::InvalidResourceId)?;
-                addr_space
-                    .unmap_buffer_gpu(cmd.gpu_va, cmd.size)
-                    .map_err(|_| RutabagaError::InvalidResourceId)?;
-                Ok(())
+                let status = match self.state.address_spaces.get(&cmd.address_space) {
+                    Some(addr_space) => match addr_space.unmap_buffer_gpu(cmd.gpu_va, cmd.size) {
+                        Ok(()) => MagmaStatus::Success,
+                        Err(err) => err.into(),
+                    },
+                    None => MagmaStatus::InvalidArgs,
+                };
+                if wants_reply {
+                    Ok(Some(MagmaProtocol::AddressSpaceUnmapBufferResp(
+                        AddressSpaceUnmapBufferResp {
+                            header: MagmaCommandHeader::new(
+                                MAGMA_OPCODE_RESP_ADDRESS_SPACE_UNMAP_BUFFER,
+                                std::mem::size_of::<AddressSpaceUnmapBufferResp>() as u32,
+                            ),
+                            status,
+                            _padding: 0,
+                        },
+                    )))
+                } else if status == MagmaStatus::Success {
+                    Ok(None)
+                } else {
+                    Err(RutabagaError::InvalidResourceId)
+                }
             }
             MagmaProtocol::DeviceCreateQueue(cmd) => {
-                let dev = self
-                    .state
-                    .get_device()
-                    .ok_or(RutabagaError::InvalidResourceId)?;
-                let addr_space = self
-                    .state
-                    .address_spaces
-                    .get(&cmd.address_space)
-                    .ok_or(RutabagaError::InvalidResourceId)?;
-                let queue = dev
-                    .create_queue(&addr_space, &cmd.info)
-                    .map_err(|_| RutabagaError::InvalidResourceId)?;
-                self.state.queues.insert(cmd.queue, queue);
-                Ok(())
+                let status = match (
+                    self.state.get_device(),
+                    self.state.address_spaces.get(&cmd.address_space),
+                ) {
+                    (Some(dev), Some(addr_space)) => {
+                        match dev.create_queue(&addr_space, &cmd.info) {
+                            Ok(queue) => {
+                                self.state.queues.insert(cmd.queue, queue);
+                                MagmaStatus::Success
+                            }
+                            Err(err) => err.into(),
+                        }
+                    }
+                    _ => MagmaStatus::InvalidArgs,
+                };
+                if wants_reply {
+                    Ok(Some(MagmaProtocol::DeviceCreateQueueResp(
+                        DeviceCreateQueueResp {
+                            header: MagmaCommandHeader::new(
+                                MAGMA_OPCODE_RESP_DEVICE_CREATE_QUEUE,
+                                std::mem::size_of::<DeviceCreateQueueResp>() as u32,
+                            ),
+                            status,
+                            _padding: 0,
+                        },
+                    )))
+                } else {
+                    Ok(None)
+                }
+            }
+            MagmaProtocol::QueueCheckStatus(cmd) => {
+                let status = match self.state.queues.get(&cmd.queue) {
+                    Some(queue) => match queue.check_status() {
+                        Ok(()) => MagmaStatus::Success,
+                        Err(err) => err.into(),
+                    },
+                    None => MagmaStatus::InvalidArgs,
+                };
+                Ok(Some(MagmaProtocol::QueueCheckStatusResp(
+                    QueueCheckStatusResp {
+                        header: MagmaCommandHeader::new(
+                            MAGMA_OPCODE_RESP_QUEUE_CHECK_STATUS,
+                            std::mem::size_of::<QueueCheckStatusResp>() as u32,
+                        ),
+                        status,
+                        _padding: 0,
+                    },
+                )))
             }
             MagmaProtocol::DeviceCreateBuffer(cmd) => {
-                let dev = self
-                    .state
-                    .get_device()
-                    .ok_or(RutabagaError::InvalidResourceId)?;
-                let info = cmd.info;
-                let buffer = dev
-                    .create_buffer(&info)
-                    .map_err(|_| RutabagaError::InvalidResourceId)?;
-                self.state.buffers.insert(cmd.buffer_out, buffer);
-                Ok(())
+                let status = match self.state.get_device() {
+                    Some(dev) => match dev.create_buffer(&cmd.info) {
+                        Ok(buffer) => {
+                            self.state.buffers.insert(cmd.buffer_out, buffer);
+                            MagmaStatus::Success
+                        }
+                        Err(err) => err.into(),
+                    },
+                    None => MagmaStatus::InvalidArgs,
+                };
+                if wants_reply {
+                    Ok(Some(MagmaProtocol::DeviceCreateBufferResp(
+                        DeviceCreateBufferResp {
+                            header: MagmaCommandHeader::new(
+                                MAGMA_OPCODE_RESP_DEVICE_CREATE_BUFFER,
+                                std::mem::size_of::<DeviceCreateBufferResp>() as u32,
+                            ),
+                            status,
+                            _padding: 0,
+                        },
+                    )))
+                } else {
+                    Ok(None)
+                }
             }
             MagmaProtocol::AddressSpaceRelease(cmd) => {
                 self.state.address_spaces.remove(&cmd.address_space);
-                Ok(())
+                Ok(None)
             }
             MagmaProtocol::BufferRelease(cmd) => {
                 self.state.buffers.remove(&cmd.buffer);
-                Ok(())
+                Ok(None)
             }
             MagmaProtocol::QueueRelease(cmd) => {
                 self.state.queues.remove(&cmd.queue);
-                Ok(())
+                Ok(None)
             }
-            MagmaProtocol::QueueSubmit(cmd) => self.handle_queue_submit(cmd, reader),
+            MagmaProtocol::QueueSubmit(cmd) => {
+                let res = self.handle_queue_submit(cmd, reader);
+                if wants_reply {
+                    let status = match res {
+                        Ok(()) => MagmaStatus::Success,
+                        Err(_) => MagmaStatus::InternalError,
+                    };
+                    Ok(Some(MagmaProtocol::QueueSubmitResp(QueueSubmitResp {
+                        header: MagmaCommandHeader::new(
+                            MAGMA_OPCODE_RESP_QUEUE_SUBMIT,
+                            std::mem::size_of::<QueueSubmitResp>() as u32,
+                        ),
+                        status,
+                        _padding: 0,
+                    })))
+                } else {
+                    res?;
+                    Ok(None)
+                }
+            }
             MagmaProtocol::DeviceCreateSemaphore(cmd) => {
-                let dev = self
-                    .state
-                    .get_device()
-                    .ok_or(RutabagaError::InvalidResourceId)?;
-                let info = cmd.info;
-                let semaphore = dev
-                    .create_semaphore(&info)
-                    .map_err(|_| RutabagaError::InvalidResourceId)?;
-                self.state.semaphores.insert(cmd.semaphore, semaphore);
-                Ok(())
+                let status = match self.state.get_device() {
+                    Some(dev) => match dev.create_semaphore(&cmd.info) {
+                        Ok(semaphore) => {
+                            self.state.semaphores.insert(cmd.semaphore, semaphore);
+                            MagmaStatus::Success
+                        }
+                        Err(err) => err.into(),
+                    },
+                    None => MagmaStatus::InvalidArgs,
+                };
+                if wants_reply {
+                    Ok(Some(MagmaProtocol::DeviceCreateSemaphoreResp(
+                        DeviceCreateSemaphoreResp {
+                            header: MagmaCommandHeader::new(
+                                MAGMA_OPCODE_RESP_DEVICE_CREATE_SEMAPHORE,
+                                std::mem::size_of::<DeviceCreateSemaphoreResp>() as u32,
+                            ),
+                            status,
+                            _padding: 0,
+                        },
+                    )))
+                } else {
+                    Ok(None)
+                }
             }
             MagmaProtocol::SemaphoreSignal(cmd) => {
-                let semaphore = self
-                    .state
-                    .semaphores
-                    .get(&cmd.semaphore)
-                    .ok_or(RutabagaError::InvalidResourceId)?;
-                semaphore
-                    .signal()
-                    .map_err(|_| RutabagaError::InvalidResourceId)?;
-                Ok(())
+                let status = match self.state.semaphores.get(&cmd.semaphore) {
+                    Some(semaphore) => match semaphore.signal() {
+                        Ok(()) => MagmaStatus::Success,
+                        Err(err) => err.into(),
+                    },
+                    None => MagmaStatus::InvalidArgs,
+                };
+                if wants_reply {
+                    Ok(Some(MagmaProtocol::SemaphoreSignalResp(
+                        SemaphoreSignalResp {
+                            header: MagmaCommandHeader::new(
+                                MAGMA_OPCODE_RESP_SEMAPHORE_SIGNAL,
+                                std::mem::size_of::<SemaphoreSignalResp>() as u32,
+                            ),
+                            status,
+                            _padding: 0,
+                        },
+                    )))
+                } else if status == MagmaStatus::Success {
+                    Ok(None)
+                } else {
+                    Err(RutabagaError::InvalidResourceId)
+                }
             }
             MagmaProtocol::SemaphoreReset(cmd) => {
-                let semaphore = self
-                    .state
-                    .semaphores
-                    .get(&cmd.semaphore)
-                    .ok_or(RutabagaError::InvalidResourceId)?;
-                semaphore
-                    .reset()
-                    .map_err(|_| RutabagaError::InvalidResourceId)?;
-                Ok(())
+                let status = match self.state.semaphores.get(&cmd.semaphore) {
+                    Some(semaphore) => match semaphore.reset() {
+                        Ok(()) => MagmaStatus::Success,
+                        Err(err) => err.into(),
+                    },
+                    None => MagmaStatus::InvalidArgs,
+                };
+                if wants_reply {
+                    Ok(Some(MagmaProtocol::SemaphoreResetResp(
+                        SemaphoreResetResp {
+                            header: MagmaCommandHeader::new(
+                                MAGMA_OPCODE_RESP_SEMAPHORE_RESET,
+                                std::mem::size_of::<SemaphoreResetResp>() as u32,
+                            ),
+                            status,
+                            _padding: 0,
+                        },
+                    )))
+                } else if status == MagmaStatus::Success {
+                    Ok(None)
+                } else {
+                    Err(RutabagaError::InvalidResourceId)
+                }
             }
             MagmaProtocol::SemaphoreTimelineSignal(cmd) => {
-                let semaphore = self
-                    .state
-                    .semaphores
-                    .get(&cmd.semaphore)
-                    .ok_or(RutabagaError::InvalidResourceId)?;
-                semaphore
-                    .timeline_signal(cmd.point)
-                    .map_err(|_| RutabagaError::InvalidResourceId)?;
-                Ok(())
+                let status = match self.state.semaphores.get(&cmd.semaphore) {
+                    Some(semaphore) => match semaphore.timeline_signal(cmd.point) {
+                        Ok(()) => MagmaStatus::Success,
+                        Err(err) => err.into(),
+                    },
+                    None => MagmaStatus::InvalidArgs,
+                };
+                if wants_reply {
+                    Ok(Some(MagmaProtocol::SemaphoreTimelineSignalResp(
+                        SemaphoreTimelineSignalResp {
+                            header: MagmaCommandHeader::new(
+                                MAGMA_OPCODE_RESP_SEMAPHORE_TIMELINE_SIGNAL,
+                                std::mem::size_of::<SemaphoreTimelineSignalResp>() as u32,
+                            ),
+                            status,
+                            _padding: 0,
+                        },
+                    )))
+                } else if status == MagmaStatus::Success {
+                    Ok(None)
+                } else {
+                    Err(RutabagaError::InvalidResourceId)
+                }
             }
             MagmaProtocol::SemaphoreRelease(cmd) => {
                 self.state.semaphores.remove(&cmd.semaphore);
-                Ok(())
+                Ok(None)
             }
             other => {
                 warn!("Ignoring unhandled Magma opcode {}", other.header().opcode);
-                Ok(())
+                Ok(None)
             }
         }
     }
