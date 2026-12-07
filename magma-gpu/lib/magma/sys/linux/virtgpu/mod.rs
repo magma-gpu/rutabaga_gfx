@@ -113,6 +113,10 @@ impl BackendPhysicalDevice for DrmVirtioGpuPhysicalDevice {}
 impl VirtioGpuPhysicalTransport for DrmVirtioGpuPhysicalDevice {
     type Transport = DrmVirtioGpu;
 
+    fn caps(&self) -> &MagmaVirtCapabilities {
+        &self.caps
+    }
+
     fn device(&self) -> &DecodedPhysicalDevice {
         &self.device
     }

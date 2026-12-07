@@ -204,6 +204,7 @@ members = [
     { name = "capset_version", type = "u32" },
     { name = "num_physical_devices", type = "u32" },
     { name = "blob_preference", type = "VirtioGpuBlobPreference" },
+    { name = "host_page_size", type = "u32" },
     { name = "ring_buffer_len", type = "u64" },
 ]
 

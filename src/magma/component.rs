@@ -8,6 +8,8 @@ use magma_gpu::magma::enumerate_devices;
 use magma_gpu::magma::protocol::*;
 use magma_gpu::magma::MagmaVendorQueryValue;
 use magma_gpu::magma::PhysicalDevice;
+use magma_gpu::util::page_size;
+use magma_gpu::util::round_up_to_page_size;
 use magma_gpu::util::Error as MagmaGpuError;
 
 use crate::magma::context::MagmaVirtioGpuContext;
@@ -102,14 +104,20 @@ fn encode_capabilities(
 
 pub const RING_BUFFER_SIZE: u64 = 65536;
 
+pub fn ring_buffer_len() -> u64 {
+    round_up_to_page_size(RING_BUFFER_SIZE).unwrap_or(RING_BUFFER_SIZE)
+}
+
 impl MagmaVirtioGpu {
     /// Initializes the magma component.
     pub fn init(fence_handler: RutabagaFenceHandler) -> RutabagaResult<Box<dyn RutabagaComponent>> {
         let physical_devices = enumerate_devices(None).map_err(|_| MagmaGpuError::Unsupported)?;
+        let host_page_size = page_size().unwrap_or(4096) as u32;
         let caps = MagmaVirtCapabilities {
             capset_version: 1,
             num_physical_devices: physical_devices.len() as u32,
-            ring_buffer_len: RING_BUFFER_SIZE,
+            host_page_size,
+            ring_buffer_len: ring_buffer_len(),
             ..Default::default()
         };
 
