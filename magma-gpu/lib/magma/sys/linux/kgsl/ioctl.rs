@@ -19,6 +19,7 @@ use crate::magma::defines::MagmaSubmitPayload;
 use crate::magma::error::Error;
 use crate::magma::error::Result;
 use crate::magma::sys::linux::bindings::kgsl_bindings::*;
+use crate::util::page_size;
 use crate::util::round_up_to_page_size;
 use crate::util::AsRawDescriptor;
 use crate::util::FromRawDescriptor;
@@ -27,15 +28,6 @@ use crate::util::OwnedDescriptor;
 use crate::util::MAGMA_GPU_HANDLE_TYPE_SIGNAL_SYNC_FD;
 
 const KGSL_IOC_TYPE: u32 = 0x09;
-
-// On Adreno platforms with GPU_VA64_SIZE == 256 GiB, a 256 GiB VBO consumes 100% of
-// the SVM VA pool and causes subsequent IOCTL_KGSL_GPUOBJ_IMPORT calls to fail with ENOMEM.
-// Cap the VBO ladder at 64 GiB so ample VA space remains available for dma-buf imports.
-pub const VBO_SIZE_LADDER: [u64; 3] = [
-    0x10_0000_0000, // 64 GiB
-    0x4_0000_0000,  // 16 GiB
-    0x1_0000_0000,  // 4 GiB
-];
 
 #[repr(C)]
 #[derive(Default, Copy, Clone)]
@@ -341,37 +333,34 @@ pub fn gpumem_alloc_id(fd: BorrowedFd<'_>, size: u64, is_cached: bool) -> Result
     Ok((req.id, req.gpuaddr as _))
 }
 
-pub fn vbo_alloc(fd: BorrowedFd<'_>) -> (u32, u64, u64) {
-    let mut vbo_id = 0;
-    let mut vbo_base = 0;
-    let mut vbo_size = 0;
-
-    for &size in &VBO_SIZE_LADDER {
-        let mut req = kgsl_gpuobj_alloc {
-            size,
-            flags: KGSL_MEMFLAGS_VBO | KGSL_MEMFLAGS_VBO_NO_MAP_ZERO,
-            ..Default::default()
-        };
-
-        // SAFETY: fd is valid and req is properly initialized.
-        if unsafe { kgsl_ioctl_gpuobj_alloc(fd, &mut req).is_ok() } {
-            let mut info = kgsl_gpuobj_info {
-                id: req.id,
-                ..Default::default()
-            };
-            // SAFETY: fd is valid and info is properly initialized.
-            if unsafe { kgsl_ioctl_gpuobj_info(fd, &mut info).is_ok() } {
-                vbo_id = req.id;
-                vbo_base = info.gpuaddr;
-                vbo_size = size;
-                break;
-            } else {
-                let _ = gpumem_free_id(fd, req.id);
-            }
-        }
+pub fn vbo_alloc(fd: BorrowedFd<'_>, size: u64) -> Result<(u32, u64, u64)> {
+    let page = page_size()?;
+    if size == 0 || (size & (page - 1)) != 0 {
+        return Err(Error::InvalidArgs);
     }
 
-    (vbo_id, vbo_base, vbo_size)
+    let mut req = kgsl_gpuobj_alloc {
+        size,
+        flags: KGSL_MEMFLAGS_VBO | KGSL_MEMFLAGS_VBO_NO_MAP_ZERO,
+        ..Default::default()
+    };
+
+    // SAFETY: fd is valid and req is properly initialized.
+    unsafe {
+        kgsl_ioctl_gpuobj_alloc(fd, &mut req)?;
+    }
+
+    let mut info = kgsl_gpuobj_info {
+        id: req.id,
+        ..Default::default()
+    };
+    // SAFETY: fd is valid and info is properly initialized.
+    if let Err(err) = unsafe { kgsl_ioctl_gpuobj_info(fd, &mut info) } {
+        let _ = gpumem_free_id(fd, req.id);
+        return Err(err.into());
+    }
+
+    Ok((req.id, info.gpuaddr, size))
 }
 
 pub fn gpumem_bind_range(
