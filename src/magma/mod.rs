@@ -6,6 +6,7 @@ mod context;
 mod device_state;
 mod dispatcher;
 mod object_table;
+mod submit;
 mod sync_thread;
 mod thread;
 
