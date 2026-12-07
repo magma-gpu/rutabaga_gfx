@@ -102,7 +102,8 @@ fn encode_capabilities(
     Ok(encoder.into_inner())
 }
 
-pub const RING_BUFFER_SIZE: u64 = 65536;
+// Fits 4KiB reply plus multiple 8KiB payloads.
+pub const RING_BUFFER_SIZE: u64 = 32768;
 
 pub fn ring_buffer_len() -> u64 {
     round_up_to_page_size(RING_BUFFER_SIZE).unwrap_or(RING_BUFFER_SIZE)

@@ -72,7 +72,6 @@ pub struct DecodedPhysicalDevice {
 
 pub trait VirtioGpuTransport: Send + Sync + 'static {
     fn caps(&self) -> &MagmaVirtCapabilities;
-    fn device(&self) -> &DecodedPhysicalDevice;
     fn pdev_idx(&self) -> u32;
     fn next_object_id(&self) -> u32;
     fn init_context(&self) -> Result<()>;

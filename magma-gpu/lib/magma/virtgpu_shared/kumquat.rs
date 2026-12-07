@@ -78,7 +78,6 @@ impl VirtioGpuPhysicalTransport for KumquatVirtioGpuPhysicalDevice {
         Ok(Arc::new(KumquatVirtioGpu {
             virtgpu: Mutex::new(virtgpu),
             caps: self.caps,
-            device: self.device.clone(),
             pdev_idx: self.pdev_idx,
             next_object_id: AtomicU32::new(1),
         }))
@@ -88,7 +87,6 @@ impl VirtioGpuPhysicalTransport for KumquatVirtioGpuPhysicalDevice {
 pub struct KumquatVirtioGpu {
     virtgpu: Mutex<VirtGpuKumquat>,
     pub caps: MagmaVirtCapabilities,
-    pub device: DecodedPhysicalDevice,
     pub pdev_idx: u32,
     pub next_object_id: AtomicU32,
 }
@@ -127,10 +125,6 @@ unsafe impl MappedRegion for KumquatMappedRegion {
 impl VirtioGpuTransport for KumquatVirtioGpu {
     fn caps(&self) -> &MagmaVirtCapabilities {
         &self.caps
-    }
-
-    fn device(&self) -> &DecodedPhysicalDevice {
-        &self.device
     }
 
     fn pdev_idx(&self) -> u32 {
