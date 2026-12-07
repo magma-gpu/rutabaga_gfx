@@ -392,12 +392,14 @@ impl RutabagaComponent for RemoteComponent {
             return Err(MagmaGpuError::WithContext("maximum remote context limit reached").into());
         }
 
-        let (fence_read_pipe, fence_write_pipe) = create_pipe()?;
-        let fence_write_desc = fence_write_pipe
-            .as_borrowed_descriptor()
-            .try_clone()
-            .map_err(MagmaGpuError::IoError)?;
-        drop(fence_write_pipe);
+        let (fence_read_pipe, fence_write_desc) = {
+            let (read_pipe, write_pipe) = create_pipe()?;
+            let write_desc = write_pipe
+                .as_borrowed_descriptor()
+                .try_clone()
+                .map_err(MagmaGpuError::IoError)?;
+            (read_pipe, write_desc)
+        };
 
         let stream =
             self.zygote
