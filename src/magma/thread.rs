@@ -12,6 +12,7 @@ use log::error;
 
 use crate::magma::device_state::MagmaDeviceState;
 use crate::magma::dispatcher::DispatchOutcome;
+use crate::magma::dispatcher::DispatchReply;
 use crate::magma::dispatcher::MagmaDispatcher;
 use magma_gpu::magma::decoder::decode;
 use magma_gpu::magma::encoder::Encoder;
@@ -149,29 +150,40 @@ impl MagmaVirtioGpuThreadPool {
                                 blocked_on = Some(dep);
                                 return consumed_bytes;
                             }
-                            Ok(DispatchOutcome::Completed(Some(resp))) => {
+                            Ok(DispatchOutcome::Completed(Some(reply))) => {
                                 if !channel.ring.has_reply_buffer() {
                                     error!(
-                                        "Magma ring {} has no reply buffer for opcode {}",
-                                        channel.ring_idx,
-                                        resp.header().opcode
+                                        "Magma ring {} has no reply buffer for reply",
+                                        channel.ring_idx
                                     );
                                 } else {
-                                    let mut reply_buf =
-                                        Vec::with_capacity(resp.header().size as usize);
-                                    let mut encoder = Encoder::new(&mut reply_buf);
-                                    if let Err(err) = encoder.encode_msg(&resp) {
-                                        error!(
-                                            "Magma ring {} failed to encode reply: {err:?}",
-                                            channel.ring_idx
-                                        );
-                                    } else if let Err(err) =
-                                        channel.ring.write_reply(completed, &reply_buf)
-                                    {
-                                        error!(
-                                            "Magma ring {} failed to write reply: {err:?}",
-                                            channel.ring_idx
-                                        );
+                                    let reply_buf = match reply {
+                                        DispatchReply::Message(resp) => {
+                                            let mut buf =
+                                                Vec::with_capacity(resp.header().size as usize);
+                                            let mut encoder = Encoder::new(&mut buf);
+                                            match encoder.encode_msg(&resp) {
+                                                Ok(()) => Some(buf),
+                                                Err(err) => {
+                                                    error!(
+                                                        "Magma ring {} failed to encode reply: {err:?}",
+                                                        channel.ring_idx
+                                                    );
+                                                    None
+                                                }
+                                            }
+                                        }
+                                        DispatchReply::Encoded(buf) => Some(buf),
+                                    };
+                                    if let Some(reply_buf) = reply_buf {
+                                        if let Err(err) =
+                                            channel.ring.write_reply(completed, &reply_buf)
+                                        {
+                                            error!(
+                                                "Magma ring {} failed to write reply: {err:?}",
+                                                channel.ring_idx
+                                            );
+                                        }
                                     }
                                 }
                             }
