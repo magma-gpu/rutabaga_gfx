@@ -5,6 +5,7 @@ use magma_gpu::protocols::broccolini_protocol::BroccoliniHandle;
 use magma_gpu::util::Error as MagmaGpuError;
 use magma_gpu::util::Handle as MagmaGpuHandle;
 use magma_gpu::util::OwnedDescriptor;
+use magma_gpu::util::MAGMA_GPU_HANDLE_TYPE_MEM_DMABUF;
 
 use crate::rutabaga_utils::RutabagaResult;
 
@@ -84,6 +85,26 @@ impl RutabagaHandle {
         match self {
             RutabagaHandle::MagmaGpuHandle(handle) => Some(handle),
             _ => None,
+        }
+    }
+
+    /// Clones a `MagmaGpuHandle` suitable for GPU import (extracting the primary dma-buf fd
+    /// when backed by an `AhbInfo`).
+    pub fn try_clone_magma_handle(&self) -> RutabagaResult<MagmaGpuHandle> {
+        match self {
+            RutabagaHandle::MagmaGpuHandle(handle) => Ok(handle.try_clone()?),
+            RutabagaHandle::AhbInfo(ahb_info) => {
+                let os_handle = ahb_info
+                    .fds
+                    .first()
+                    .ok_or(MagmaGpuError::InvalidMagmaHandle)?
+                    .try_clone()
+                    .map_err(MagmaGpuError::IoError)?;
+                Ok(MagmaGpuHandle {
+                    os_handle,
+                    handle_type: MAGMA_GPU_HANDLE_TYPE_MEM_DMABUF,
+                })
+            }
         }
     }
 }

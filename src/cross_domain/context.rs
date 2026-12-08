@@ -700,7 +700,7 @@ impl CrossDomainContext {
         // cross-domain use case, so whatever.
         let hnd = match handle_opt {
             Some(handle) => handle,
-            None => self.gralloc.lock().unwrap().allocate_memory(*reqs)?.into(),
+            None => self.gralloc.lock().unwrap().allocate_memory(*reqs)?,
         };
 
         let info_3d = Resource3DInfo {
