@@ -8,6 +8,7 @@
 //!
 //! <https://source.android.com/devices/graphics/arch-bq-gralloc>
 
+mod ahb;
 mod formats;
 mod gbm;
 mod gbm_bindings;

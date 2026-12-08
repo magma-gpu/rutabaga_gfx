@@ -45,6 +45,18 @@ pub const DRM_FORMAT_ABGR16161616F: [u8; 4] = *b"AB4H";
 pub const DRM_FORMAT_NV12: [u8; 4] = *b"NV12";
 pub const DRM_FORMAT_YVU420: [u8; 4] = *b"YV12";
 
+// DRM format modifiers from Linux include/uapi/drm/drm_fourcc.h.
+pub const DRM_FORMAT_MOD_VENDOR_NONE: u8 = 0x00;
+pub const DRM_FORMAT_MOD_VENDOR_QCOM: u8 = 0x05;
+
+pub const fn fourcc_mod_code(vendor: u8, val: u64) -> u64 {
+    ((vendor as u64) << 56) | (val & 0x00ff_ffff_ffff_ffff)
+}
+
+pub const DRM_FORMAT_MOD_LINEAR: u64 = fourcc_mod_code(DRM_FORMAT_MOD_VENDOR_NONE, 0);
+#[allow(dead_code)]
+pub const DRM_FORMAT_MOD_QCOM_COMPRESSED: u64 = fourcc_mod_code(DRM_FORMAT_MOD_VENDOR_QCOM, 1);
+
 // Formats not exported by libnativewindow_rs.
 #[cfg(target_os = "android")]
 const AHARDWAREBUFFER_FORMAT_B8G8R8A8_UNORM: AHardwareBuffer_Format::Type = 5;
@@ -289,6 +301,7 @@ pub fn canonical_image_requirements(
     }
 
     image_requirements.info = info;
+    image_requirements.modifier = DRM_FORMAT_MOD_LINEAR;
     image_requirements.size = size as u64;
     Ok(image_requirements)
 }
@@ -311,6 +324,12 @@ mod tests {
         let mut buf = String::new();
         write!(&mut buf, "{f:?}").unwrap();
         assert_eq!(buf, "fourcc(0x00010210)");
+    }
+
+    #[test]
+    fn format_modifiers() {
+        assert_eq!(DRM_FORMAT_MOD_LINEAR, 0);
+        assert_eq!(DRM_FORMAT_MOD_QCOM_COMPRESSED, 0x0500_0000_0000_0001);
     }
 
     #[test]
