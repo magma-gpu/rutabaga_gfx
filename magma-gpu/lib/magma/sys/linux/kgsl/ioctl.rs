@@ -13,6 +13,7 @@ use log::error;
 
 use crate::ioctl_readwrite;
 use crate::ioctl_write_ptr;
+use crate::magma::defines::MagmaCacheMode;
 use crate::magma::defines::MagmaSubmitInfo;
 use crate::magma::defines::MagmaSubmitPayload;
 use crate::magma::error::Error;
@@ -193,34 +194,55 @@ pub fn get_u64_prop(fd: BorrowedFd<'_>, prop_type: u32) -> Result<u64> {
     Ok(val)
 }
 
+pub fn is_memory_type_supported(fd: BorrowedFd<'_>, flags: u32) -> bool {
+    let mut req = kgsl_gpumem_alloc_id {
+        flags,
+        size: 0x1000,
+        ..Default::default()
+    };
+    // SAFETY: fd is valid and req is properly initialized.
+    if unsafe { kgsl_ioctl_gpumem_alloc_id(fd, &mut req).is_err() } {
+        return false;
+    }
+    // KGSL may silently strip unsupported flags (e.g. IOCOHERENT on GPUs that
+    // lack IO-coherence) instead of failing the ioctl; verify echoed flags.
+    let supported = (req.flags & flags) == flags;
+    let _ = gpumem_free_id(fd, req.id);
+    supported
+}
+
 pub fn gpuobj_import_dmabuf(
     fd: BorrowedFd<'_>,
     handle: &MagmaGpuHandle,
-    is_cached: bool,
+    cache_mode: MagmaCacheMode,
+    has_iocoherent: bool,
 ) -> Result<u32> {
     let mut import_dmabuf = kgsl_gpuobj_import_dma_buf {
         fd: handle.os_handle.as_raw_descriptor(),
     };
-    let preferred_flags = if is_cached {
+    let flags = if cache_mode.contains(MagmaCacheMode::WriteBackCoherent) && has_iocoherent {
         ((KGSL_CACHEMODE_WRITEBACK as u64) << (KGSL_CACHEMODE_SHIFT as u64))
             | (KGSL_MEMFLAGS_IOCOHERENT as u64)
-    } else {
+    } else if cache_mode.is_cached() {
+        (KGSL_CACHEMODE_WRITEBACK as u64) << (KGSL_CACHEMODE_SHIFT as u64)
+    } else if cache_mode.intersects(MagmaCacheMode::WriteCombining | MagmaCacheMode::Uncached) {
         (KGSL_CACHEMODE_WRITECOMBINE as u64) << (KGSL_CACHEMODE_SHIFT as u64)
+    } else {
+        0
     };
-    for flags in [preferred_flags, KGSL_MEMFLAGS_IOCOHERENT as u64, 0u64] {
-        let mut req = kgsl_gpuobj_import {
-            priv_: &mut import_dmabuf as *mut _ as u64,
-            priv_len: size_of::<kgsl_gpuobj_import_dma_buf>() as u64,
-            flags,
-            type_: KGSL_USER_MEM_TYPE_DMABUF,
-            id: 0,
-        };
-        // SAFETY: fd is valid and req references valid import payload.
-        if unsafe { kgsl_ioctl_gpuobj_import(fd, &mut req).is_ok() } {
-            return Ok(req.id);
-        }
+
+    let mut req = kgsl_gpuobj_import {
+        priv_: &mut import_dmabuf as *mut _ as u64,
+        priv_len: size_of::<kgsl_gpuobj_import_dma_buf>() as u64,
+        flags,
+        type_: KGSL_USER_MEM_TYPE_DMABUF,
+        id: 0,
+    };
+    // SAFETY: fd is valid and req references valid import payload.
+    unsafe {
+        kgsl_ioctl_gpuobj_import(fd, &mut req)?;
     }
-    Err(Error::InternalError)
+    Ok(req.id)
 }
 
 pub fn gpumem_free_id(fd: BorrowedFd<'_>, gem_handle: u32) -> Result<()> {
@@ -235,9 +257,16 @@ pub fn gpumem_free_id(fd: BorrowedFd<'_>, gem_handle: u32) -> Result<()> {
     Ok(())
 }
 
-pub fn gpumem_alloc_id(fd: BorrowedFd<'_>, size: u64, is_cached: bool) -> Result<(u32, u64)> {
-    let flags = if is_cached {
+pub fn gpumem_alloc_id(
+    fd: BorrowedFd<'_>,
+    size: u64,
+    cache_mode: MagmaCacheMode,
+    has_iocoherent: bool,
+) -> Result<(u32, u64)> {
+    let flags = if cache_mode.contains(MagmaCacheMode::WriteBackCoherent) && has_iocoherent {
         (KGSL_CACHEMODE_WRITEBACK << KGSL_CACHEMODE_SHIFT) | KGSL_MEMFLAGS_IOCOHERENT
+    } else if cache_mode.is_cached() {
+        KGSL_CACHEMODE_WRITEBACK << KGSL_CACHEMODE_SHIFT
     } else {
         KGSL_CACHEMODE_WRITECOMBINE << KGSL_CACHEMODE_SHIFT
     };
