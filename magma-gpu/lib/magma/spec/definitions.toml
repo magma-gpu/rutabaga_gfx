@@ -118,6 +118,17 @@ name = 'MagmaPhysicalDeviceFlags'
 type = "u32"
 [flags.entries]
 DynamicAddressSpace = 0x00000001
+ImageAlloc = 0x00000002
+
+[[flags]]
+name = 'MagmaImageUsageFlags'
+type = "u32"
+[flags.entries]
+Render = 0x00000001
+Sampled = 0x00000002
+Linear = 0x00000004
+CpuRead = 0x00000008
+CpuWrite = 0x00000010
 
 [[flags]]
 name = 'MagmaSyncCapability'

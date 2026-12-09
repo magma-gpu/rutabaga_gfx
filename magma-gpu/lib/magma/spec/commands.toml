@@ -396,3 +396,16 @@ inputs = [
 output = "MagmaStatus"
 aspects = [ "common" ]
 response = { mode = "required", return_field = "status" }
+
+# Query a buffer's allocated size, cache mode, and optional extensions.
+[[commands]]
+name = "MagmaBufferGetProperties"
+target = "get_properties"
+inputs = [
+    { name = "buffer", type = "Buffer", direction = "in" },
+    { name = "properties", type = "MagmaBufferProperties", direction = "inout" },
+]
+output = "MagmaStatus"
+aspects = [ "common" ]
+manual = true
+response = { mode = "required", return_field = "status" }
