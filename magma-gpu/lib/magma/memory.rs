@@ -11,6 +11,7 @@ use crate::util::MappedRegion;
 use crate::magma::defines::MagmaAddressSpaceProperties;
 use crate::magma::defines::MagmaMappedMemoryRange;
 use crate::magma::defines::MagmaMapping;
+use crate::magma::defines::MagmaPhysicalDeviceFlags;
 use crate::magma::error::Error;
 use crate::magma::error::Result;
 use crate::magma::protocol::MagmaGpuMapFlags;
@@ -20,6 +21,7 @@ use crate::magma::traits::BackendBuffer;
 #[derive(Clone)]
 pub struct AddressSpace {
     address_space: Arc<dyn BackendAddressSpace>,
+    flags: MagmaPhysicalDeviceFlags,
 }
 
 #[derive(Clone)]
@@ -29,8 +31,14 @@ pub struct Buffer {
 }
 
 impl AddressSpace {
-    pub fn new(address_space: Arc<dyn BackendAddressSpace>) -> AddressSpace {
-        AddressSpace { address_space }
+    pub fn new(
+        address_space: Arc<dyn BackendAddressSpace>,
+        flags: MagmaPhysicalDeviceFlags,
+    ) -> AddressSpace {
+        AddressSpace {
+            address_space,
+            flags,
+        }
     }
 
     pub fn inner(&self) -> &Arc<dyn BackendAddressSpace> {
@@ -38,7 +46,13 @@ impl AddressSpace {
     }
 
     pub fn get_properties(&self) -> Result<MagmaAddressSpaceProperties> {
-        Err(Error::Unimplemented)
+        if !self
+            .flags
+            .contains(MagmaPhysicalDeviceFlags::DynamicAddressSpace)
+        {
+            return Err(Error::Unimplemented);
+        }
+        self.address_space.get_properties()
     }
 
     pub fn map_buffer_gpu(
