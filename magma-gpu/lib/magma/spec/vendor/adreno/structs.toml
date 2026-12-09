@@ -8,6 +8,7 @@ members = [
     { name = "chip_id", type = "u64" },
     { name = "gmem_size", type = "u64" },
     { name = "gmem_base", type = "u64" },
+    { name = "uche_trap_base", type = "u64" },
     { name = "gpu_id", type = "u32" },
     { name = "highest_bank_bit", type = "u32" },
     { name = "ubwc_swizzle", type = "u32" },
