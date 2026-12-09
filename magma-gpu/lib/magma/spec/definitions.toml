@@ -114,6 +114,12 @@ Protected = 0x00000004
 LazilyAllocated = 0x00000008
 
 [[flags]]
+name = 'MagmaPhysicalDeviceFlags'
+type = "u32"
+[flags.entries]
+DynamicAddressSpace = 0x00000001
+
+[[flags]]
 name = 'MagmaSyncCapability'
 type = "u32"
 [flags.entries]
