@@ -218,7 +218,7 @@ members = [
     { name = "bus_type", type = "u32" },
     { name = "vendor_id", type = "MagmaVendorId" },
     { name = "device_id", type = "u16" },
-    { name = "flags", type = "u32" },
+    { name = "flags", type = "MagmaPhysicalDeviceFlags" },
     { name = "pci_bus_info", type = "MagmaPciBusInfo" },
     { name = "queue_family_count", type = "u32" },
     { name = "queue_families", type = "MagmaQueueFamilyProperties", array = { size = "MAGMA_MAX_QUEUES" } },
