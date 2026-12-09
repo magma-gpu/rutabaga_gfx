@@ -16,6 +16,7 @@ use crate::magma::defines::MagmaEnumeratePhysicalDevicesInfo;
 use crate::magma::defines::MagmaHeap;
 use crate::magma::defines::MagmaHeapBudget;
 use crate::magma::defines::MagmaImportBufferInfo;
+use crate::magma::defines::MagmaPhysicalDeviceFlags;
 use crate::magma::defines::MagmaPhysicalDeviceInfo;
 use crate::magma::defines::MagmaQueueFamilyProperties;
 use crate::magma::defines::MagmaSyncProperties;
@@ -48,6 +49,7 @@ pub struct PhysicalDevice {
 #[derive(Clone)]
 pub struct Device {
     device: Arc<dyn BackendDevice>,
+    flags: MagmaPhysicalDeviceFlags,
     mem_heaps: Vec<MagmaHeap>,
 }
 
@@ -162,7 +164,11 @@ impl PhysicalDevice {
     pub fn create_device(&self) -> Result<Device> {
         let mem_heaps = self.physical_device.get_memory_heaps()?;
         let device = self.physical_device.clone().create_device(&self.info)?;
-        Ok(Device { device, mem_heaps })
+        Ok(Device {
+            device,
+            flags: self.info.flags,
+            mem_heaps,
+        })
     }
 }
 
@@ -231,7 +237,7 @@ impl Device {
 
     pub fn create_address_space(&self) -> Result<AddressSpace> {
         let address_space = self.device.clone().create_address_space()?;
-        Ok(AddressSpace::new(address_space))
+        Ok(AddressSpace::new(address_space, self.flags))
     }
 
     pub fn create_queue(
