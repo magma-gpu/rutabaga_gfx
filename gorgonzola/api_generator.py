@@ -12,6 +12,7 @@ from gorgonzola.common import (
     ApiAspectMask,
     ApiData,
     ApiInfo,
+    BaseRustTypeInfo,
     CodecConfig,
     CopyrightInfo,
     Direction,
@@ -30,6 +31,7 @@ from gorgonzola.common import (
     GorgonzolaTypeInstance,
     HandleConversion,
     OutputType,
+    ResponseMode,
     RUST_TYPE_INFO_MAP,
 )
 from gorgonzola.decode_generator import DecodeGenerator
@@ -171,6 +173,11 @@ class CommandInput(MemberSpec, total=False):
     direction: str
 
 
+class ResponseSpec(T.TypedDict, total=False):
+    mode: str
+    return_field: str
+
+
 class Command(T.TypedDict, total=False):
     name: str
     target: str
@@ -178,7 +185,7 @@ class Command(T.TypedDict, total=False):
     output: str
     aspects: T.List[str]
     destructor: bool
-    response: bool
+    response: ResponseSpec
     manual: bool
 
 
@@ -538,7 +545,9 @@ class ApiGenerator:
             ret = self.common_api_data.resolve_type_name(ret_name)
             target = command.get('target')
             is_destructor = command.get('destructor', False)
-            response = command.get('response', False)
+            response, response_return_field = self._parse_command_response(
+                name, command.get('response'), aspect_mask, ret
+            )
 
             opcode_val = 0
             if aspect_mask & ApiAspectMask.WIRE:
@@ -558,10 +567,31 @@ class ApiGenerator:
                     target=target,
                     is_destructor=is_destructor,
                     response=response,
+                    response_return_field=response_return_field,
                     manual=manual,
                 ),
                 aspect_mask,
             )
+
+    def _parse_command_response(
+        self,
+        name: str,
+        response_raw: T.Optional[ResponseSpec],
+        aspect_mask: ApiAspectMask,
+        ret: GorgonzolaTypeInstance,
+    ) -> T.Tuple[T.Optional[ResponseMode], str]:
+        if response_raw is None:
+            return None, ''
+        if not isinstance(response_raw, dict):
+            raise ValueError(f"Command '{name}' response must be a table.")
+
+        response = ResponseMode(response_raw.get('mode'))
+        return_field = response_raw.get('return_field', '')
+        if not (aspect_mask & ApiAspectMask.WIRE):
+            raise ValueError(f"Command '{name}' sets response without wire aspect.")
+        if return_field and isinstance(ret, BaseRustTypeInfo) and ret.name == 'void':
+            raise ValueError(f"Command '{name}' cannot set return_field '{return_field}'.")
+        return response, return_field
 
     def _parse_fields(self, fields_data: T.List[CommandInput]) -> T.List[GorgonzolaStructMember]:
         fields = []
