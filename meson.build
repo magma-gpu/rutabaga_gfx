@@ -64,8 +64,12 @@ endif
 
 if with_virgl_renderer
   dep_virgl = dependency('virglrenderer', version: '>= 1.0.0')
-  dep_link_args += ['-L', dep_virgl.get_variable('libdir')]
+  libdir_virgl = dep_virgl.get_variable('libdir')
+  if libdir_virgl != ''
+    dep_link_args += ['-L', libdir_virgl]
+  endif
   rutabaga_args += ['--cfg', 'feature="virgl_renderer"']
+  rutabaga_args += ['--cfg', 'virgl_renderer_unstable']
   dep_rutabaga_gfx += dep_virgl
 endif
 
