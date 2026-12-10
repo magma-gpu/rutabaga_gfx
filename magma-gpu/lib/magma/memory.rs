@@ -20,6 +20,7 @@ use crate::magma::traits::BackendBuffer;
 #[derive(Clone)]
 pub struct AddressSpace {
     address_space: Arc<dyn BackendAddressSpace>,
+    default_properties: Option<MagmaAddressSpaceProperties>,
 }
 
 #[derive(Clone)]
@@ -29,8 +30,14 @@ pub struct Buffer {
 }
 
 impl AddressSpace {
-    pub fn new(address_space: Arc<dyn BackendAddressSpace>) -> AddressSpace {
-        AddressSpace { address_space }
+    pub fn new(
+        address_space: Arc<dyn BackendAddressSpace>,
+        default_properties: Option<MagmaAddressSpaceProperties>,
+    ) -> AddressSpace {
+        AddressSpace {
+            address_space,
+            default_properties,
+        }
     }
 
     pub fn inner(&self) -> &Arc<dyn BackendAddressSpace> {
@@ -38,7 +45,10 @@ impl AddressSpace {
     }
 
     pub fn get_properties(&self) -> Result<MagmaAddressSpaceProperties> {
-        Err(Error::Unimplemented)
+        match self.address_space.get_properties()? {
+            Some(props) => Ok(props),
+            None => self.default_properties.ok_or(Error::InternalError),
+        }
     }
 
     pub fn map_buffer_gpu(

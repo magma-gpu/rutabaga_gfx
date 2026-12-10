@@ -49,6 +49,7 @@ pub struct PhysicalDevice {
 pub struct Device {
     device: Arc<dyn BackendDevice>,
     mem_heaps: Vec<MagmaHeap>,
+    address_space_properties: Option<MagmaAddressSpaceProperties>,
 }
 
 pub fn parse_enumerate_info(bytes: &[u8]) -> Result<MagmaEnumeratePhysicalDevicesInfo> {
@@ -161,8 +162,13 @@ impl PhysicalDevice {
 
     pub fn create_device(&self) -> Result<Device> {
         let mem_heaps = self.physical_device.get_memory_heaps()?;
+        let address_space_properties = self.physical_device.get_address_space_properties().ok();
         let device = self.physical_device.clone().create_device(&self.info)?;
-        Ok(Device { device, mem_heaps })
+        Ok(Device {
+            device,
+            mem_heaps,
+            address_space_properties,
+        })
     }
 }
 
@@ -231,7 +237,10 @@ impl Device {
 
     pub fn create_address_space(&self) -> Result<AddressSpace> {
         let address_space = self.device.clone().create_address_space()?;
-        Ok(AddressSpace::new(address_space))
+        Ok(AddressSpace::new(
+            address_space,
+            self.address_space_properties,
+        ))
     }
 
     pub fn create_queue(

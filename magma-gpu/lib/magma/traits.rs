@@ -323,6 +323,10 @@ pub trait GenericAddressSpace {
         None
     }
 
+    fn get_properties(&self) -> Result<Option<MagmaAddressSpaceProperties>> {
+        Ok(None)
+    }
+
     fn map_buffer_gpu(
         &self,
         _buffer: &Arc<dyn BackendBuffer>,
