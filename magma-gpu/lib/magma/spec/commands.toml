@@ -384,3 +384,15 @@ inputs = [
 output = "MagmaStatus"
 aspects = [ "common" ]
 response = { mode = "optional", return_field = "status" }
+
+# Query the effective GPU virtual address range and alignment for an address space.
+[[commands]]
+name = "MagmaAddressSpaceGetProperties"
+target = "get_properties"
+inputs = [
+    { name = "address_space", type = "AddressSpace", direction = "in" },
+    { name = "properties", type = "MagmaAddressSpaceProperties", direction = "inout" },
+]
+output = "MagmaStatus"
+aspects = [ "common" ]
+response = { mode = "required", return_field = "status" }
