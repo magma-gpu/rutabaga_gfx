@@ -118,6 +118,22 @@ enum {
     MAGMA_BUFFER_FLAG_LAZILY_ALLOCATED = 0x00000008,
 };
 
+typedef uint32_t magma_physical_device_flags_t;
+enum {
+    MAGMA_PHYSICAL_DEVICE_FLAGS_DEDICATED_IMAGE_ALLOC = 0x00000001,
+};
+
+typedef uint32_t magma_dedicated_usage_flags_t;
+enum {
+    MAGMA_DEDICATED_USAGE_FLAGS_SCANOUT = 0x00000001,
+    MAGMA_DEDICATED_USAGE_FLAGS_RENDER = 0x00000002,
+    MAGMA_DEDICATED_USAGE_FLAGS_SAMPLED = 0x00000004,
+    MAGMA_DEDICATED_USAGE_FLAGS_LINEAR = 0x00000008,
+    MAGMA_DEDICATED_USAGE_FLAGS_CPU_READ = 0x00000010,
+    MAGMA_DEDICATED_USAGE_FLAGS_CPU_WRITE = 0x00000020,
+    MAGMA_DEDICATED_USAGE_FLAGS_PROTECTED = 0x00000040,
+};
+
 typedef uint32_t magma_sync_capability_t;
 enum {
     MAGMA_SYNC_CAPABILITY_BINARY = 0x00000001,
@@ -210,6 +226,8 @@ struct magma_handle {
 typedef enum {
     MAGMA_STRUCTURE_TYPE_CREATE_BUFFER_INFO = 0x00000001,
     MAGMA_STRUCTURE_TYPE_IMPORT_HANDLE_INFO = 0x00000016,
+    MAGMA_STRUCTURE_TYPE_DEDICATED_CREATE_INFO = 0x00000017,
+    MAGMA_STRUCTURE_TYPE_DEDICATED_LAYOUT_INFO = 0x00000018,
     MAGMA_STRUCTURE_TYPE_DEVICE_CREATE_INFO = 0x00000002,
     MAGMA_STRUCTURE_TYPE_SUBMIT_SYNC_INFO = 0x00000003,
     MAGMA_STRUCTURE_TYPE_SUBMIT_INFO = 0x00000004,
@@ -249,6 +267,27 @@ struct magma_create_buffer_info {
 struct magma_import_handle_info {
     struct magma_structure_type_header header;
     struct magma_handle handle;
+};
+
+struct magma_dedicated_create_info {
+    struct magma_structure_type_header header;
+    uint32_t width;
+    uint32_t height;
+    uint32_t layers;
+    uint32_t drm_format;
+    magma_dedicated_usage_flags_t usage;
+    uint32_t _pad0;
+    uint64_t modifier;
+};
+
+struct magma_dedicated_layout_info {
+    struct magma_structure_type_header header;
+    uint64_t size;
+    uint64_t modifier;
+    uint32_t num_planes;
+    magma_cache_mode_t cache_mode;
+    uint32_t strides[4];
+    uint32_t offsets[4];
 };
 
 struct magma_device_create_info {
@@ -454,6 +493,9 @@ magma_status_t magma_address_space_map_buffer(magma_address_space_t address_spac
 
 magma_status_t magma_address_space_unmap_buffer(magma_address_space_t address_space,
                                                 uint64_t gpu_va, uint64_t size);
+
+magma_status_t magma_address_space_get_properties(magma_address_space_t address_space,
+                                                  struct magma_address_space_properties* properties);
 
 #ifdef __cplusplus
 }

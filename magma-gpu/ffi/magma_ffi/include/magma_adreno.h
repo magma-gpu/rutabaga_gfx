@@ -24,6 +24,7 @@ struct magma_adreno_device_info {
     uint64_t chip_id;
     uint64_t gmem_size;
     uint64_t gmem_base;
+    uint64_t uche_trap_base;
     uint32_t gpu_id;
     uint32_t highest_bank_bit;
     uint32_t ubwc_swizzle;

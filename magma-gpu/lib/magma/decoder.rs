@@ -196,6 +196,9 @@ pub fn decode(reader: &mut Reader) -> Option<MagmaProtocol> {
         MAGMA_OPCODE_ADDRESS_SPACE_UNMAP_BUFFER => Some(MagmaProtocol::AddressSpaceUnmapBuffer(
             reader.read_try_obj().ok()?,
         )),
+        MAGMA_OPCODE_ADDRESS_SPACE_GET_PROPERTIES => Some(
+            MagmaProtocol::AddressSpaceGetProperties(reader.read_try_obj().ok()?),
+        ),
 
         MAGMA_OPCODE_RESP_PHYSICAL_DEVICE_CREATE_DEVICE => Some(
             MagmaProtocol::PhysicalDeviceCreateDeviceResp(reader.read_try_obj().ok()?),
@@ -242,6 +245,9 @@ pub fn decode(reader: &mut Reader) -> Option<MagmaProtocol> {
         MAGMA_OPCODE_RESP_ADDRESS_SPACE_UNMAP_BUFFER => Some(
             MagmaProtocol::AddressSpaceUnmapBufferResp(reader.read_try_obj().ok()?),
         ),
+        MAGMA_OPCODE_RESP_ADDRESS_SPACE_GET_PROPERTIES => Some(
+            MagmaProtocol::AddressSpaceGetPropertiesResp(reader.read_try_obj().ok()?),
+        ),
         _ => None,
     }
 }
@@ -256,6 +262,12 @@ pub fn decode_extensible_struct(reader: &mut Reader) -> Option<MagmaExtensibleSt
         MAGMA_STRUCTURE_TYPE_CREATE_BUFFER_INFO => Some(MagmaExtensibleStruct::CreateBufferInfo(
             reader.read_try_obj().ok()?,
         )),
+        MAGMA_STRUCTURE_TYPE_DEDICATED_CREATE_INFO => Some(
+            MagmaExtensibleStruct::DedicatedCreateInfo(reader.read_try_obj().ok()?),
+        ),
+        MAGMA_STRUCTURE_TYPE_DEDICATED_LAYOUT_INFO => Some(
+            MagmaExtensibleStruct::DedicatedLayoutInfo(reader.read_try_obj().ok()?),
+        ),
         MAGMA_STRUCTURE_TYPE_DEVICE_CREATE_INFO => Some(MagmaExtensibleStruct::DeviceCreateInfo(
             reader.read_try_obj().ok()?,
         )),

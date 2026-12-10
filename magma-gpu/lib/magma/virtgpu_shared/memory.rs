@@ -64,11 +64,10 @@ impl<T: VirtioGpuTransport> GenericAddressSpace for VirtioGpuAddressSpace<T> {
     ) -> Result<()> {
         let buffer_id = buffer.id().ok_or(Error::InvalidArgs)?;
         let req = AddressSpaceMapBuffer {
-            header: MagmaCommandHeader {
-                opcode: MAGMA_OPCODE_ADDRESS_SPACE_MAP_BUFFER,
-                size: std::mem::size_of::<AddressSpaceMapBuffer>() as u32,
-                p_next: 0,
-            },
+            header: MagmaCommandHeader::new(
+                MAGMA_OPCODE_ADDRESS_SPACE_MAP_BUFFER,
+                std::mem::size_of::<AddressSpaceMapBuffer>() as u32,
+            ),
             address_space: self.object_id,
             buffer: buffer_id,
             buffer_offset,
@@ -81,11 +80,10 @@ impl<T: VirtioGpuTransport> GenericAddressSpace for VirtioGpuAddressSpace<T> {
 
     fn unmap_buffer_gpu(&self, gpu_va: u64, size: u64) -> Result<()> {
         let req = AddressSpaceUnmapBuffer {
-            header: MagmaCommandHeader {
-                opcode: MAGMA_OPCODE_ADDRESS_SPACE_UNMAP_BUFFER,
-                size: std::mem::size_of::<AddressSpaceUnmapBuffer>() as u32,
-                p_next: 0,
-            },
+            header: MagmaCommandHeader::new(
+                MAGMA_OPCODE_ADDRESS_SPACE_UNMAP_BUFFER,
+                std::mem::size_of::<AddressSpaceUnmapBuffer>() as u32,
+            ),
             address_space: self.object_id,
             _pad0: 0,
             gpu_va,
@@ -177,11 +175,10 @@ impl<T: VirtioGpuTransport> Drop for VirtioGpuBuffer<T> {
             .map(|mut rings| std::mem::take(&mut *rings))
             .unwrap_or_default();
         let req = BufferRelease {
-            header: MagmaCommandHeader {
-                opcode: MAGMA_OPCODE_BUFFER_RELEASE,
-                size: std::mem::size_of::<BufferRelease>() as u32,
-                p_next: 0,
-            },
+            header: MagmaCommandHeader::new(
+                MAGMA_OPCODE_BUFFER_RELEASE,
+                std::mem::size_of::<BufferRelease>() as u32,
+            ),
             buffer: self.object_id,
             _padding: 0,
         };

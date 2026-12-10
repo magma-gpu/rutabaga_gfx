@@ -94,11 +94,10 @@ impl<T: VirtioGpuTransport> VirtioGpu<T> {
         device.create_ring(0, cpu_res_handle)?;
 
         let create_dev = PhysicalDeviceCreateDevice {
-            header: MagmaCommandHeader {
-                opcode: MAGMA_OPCODE_PHYSICAL_DEVICE_CREATE_DEVICE,
-                size: std::mem::size_of::<PhysicalDeviceCreateDevice>() as u32,
-                p_next: 0,
-            },
+            header: MagmaCommandHeader::new(
+                MAGMA_OPCODE_PHYSICAL_DEVICE_CREATE_DEVICE,
+                std::mem::size_of::<PhysicalDeviceCreateDevice>() as u32,
+            ),
             physical_device: device.transport.pdev_idx(),
             device: device.object_id,
         };
@@ -109,11 +108,10 @@ impl<T: VirtioGpuTransport> VirtioGpu<T> {
 
     pub fn create_ring(&self, ring_idx: u32, ring_blob_id: u32) -> Result<()> {
         let req = VirtioCreateRing {
-            header: MagmaCommandHeader {
-                opcode: MAGMA_OPCODE_VIRTIO_CREATE_RING,
-                size: std::mem::size_of::<VirtioCreateRing>() as u32,
-                p_next: 0,
-            },
+            header: MagmaCommandHeader::new(
+                MAGMA_OPCODE_VIRTIO_CREATE_RING,
+                std::mem::size_of::<VirtioCreateRing>() as u32,
+            ),
             ring_idx,
             ring_blob_id,
         };
@@ -122,11 +120,10 @@ impl<T: VirtioGpuTransport> VirtioGpu<T> {
 
     pub fn ping_ring(&self, ring_idx: u32) -> Result<()> {
         let req = VirtioPing {
-            header: MagmaCommandHeader {
-                opcode: MAGMA_OPCODE_VIRTIO_PING,
-                size: std::mem::size_of::<VirtioPing>() as u32,
-                p_next: 0,
-            },
+            header: MagmaCommandHeader::new(
+                MAGMA_OPCODE_VIRTIO_PING,
+                std::mem::size_of::<VirtioPing>() as u32,
+            ),
             ring_idx,
             _padding: 0,
         };
@@ -200,11 +197,10 @@ impl<T: VirtioGpuTransport> GenericDevice for VirtioGpu<T> {
     fn create_address_space(self: Arc<VirtioGpu<T>>) -> Result<Arc<dyn BackendAddressSpace>> {
         let object_id = self.transport.next_object_id();
         let req = DeviceCreateAddressSpace {
-            header: MagmaCommandHeader {
-                opcode: MAGMA_OPCODE_DEVICE_CREATE_ADDRESS_SPACE,
-                size: std::mem::size_of::<DeviceCreateAddressSpace>() as u32,
-                p_next: 0,
-            },
+            header: MagmaCommandHeader::new(
+                MAGMA_OPCODE_DEVICE_CREATE_ADDRESS_SPACE,
+                std::mem::size_of::<DeviceCreateAddressSpace>() as u32,
+            ),
             device: self.object_id,
             address_space: object_id,
         };
@@ -223,11 +219,10 @@ impl<T: VirtioGpuTransport> GenericDevice for VirtioGpu<T> {
         let object_id = self.transport.next_object_id();
         let as_id = address_space.as_vm_id().ok_or(Error::InvalidArgs)?;
         let req = DeviceCreateQueue {
-            header: MagmaCommandHeader {
-                opcode: MAGMA_OPCODE_DEVICE_CREATE_QUEUE,
-                size: std::mem::size_of::<DeviceCreateQueue>() as u32,
-                p_next: 0,
-            },
+            header: MagmaCommandHeader::new(
+                MAGMA_OPCODE_DEVICE_CREATE_QUEUE,
+                std::mem::size_of::<DeviceCreateQueue>() as u32,
+            ),
             device: self.object_id,
             address_space: as_id,
             info: *info,
@@ -264,11 +259,10 @@ impl<T: VirtioGpuTransport> GenericDevice for VirtioGpu<T> {
         let map_info = create_info.cache_mode.map_info();
 
         let cmd = DeviceCreateBuffer {
-            header: MagmaCommandHeader {
-                opcode: MAGMA_OPCODE_DEVICE_CREATE_BUFFER,
-                size: std::mem::size_of::<DeviceCreateBuffer>() as u32,
-                p_next: 0,
-            },
+            header: MagmaCommandHeader::new(
+                MAGMA_OPCODE_DEVICE_CREATE_BUFFER,
+                std::mem::size_of::<DeviceCreateBuffer>() as u32,
+            ),
             device: self.object_id,
             _pad0: 0,
             info: *create_info,
@@ -307,11 +301,10 @@ impl<T: VirtioGpuTransport> GenericDevice for VirtioGpu<T> {
         let map_info = info.create_info.cache_mode.map_info();
 
         let req = VirtioImportBuffer {
-            header: MagmaCommandHeader {
-                opcode: MAGMA_OPCODE_VIRTIO_IMPORT_BUFFER,
-                size: std::mem::size_of::<VirtioImportBuffer>() as u32,
-                p_next: 0,
-            },
+            header: MagmaCommandHeader::new(
+                MAGMA_OPCODE_VIRTIO_IMPORT_BUFFER,
+                std::mem::size_of::<VirtioImportBuffer>() as u32,
+            ),
             res_handle,
             buffer_out: object_id,
             size: size as u64,
@@ -352,11 +345,10 @@ impl<T: VirtioGpuTransport> GenericDevice for VirtioGpu<T> {
     ) -> Result<Arc<dyn BackendSemaphore>> {
         let object_id = self.transport.next_object_id();
         let cmd = DeviceCreateSemaphore {
-            header: MagmaCommandHeader {
-                opcode: MAGMA_OPCODE_DEVICE_CREATE_SEMAPHORE,
-                size: std::mem::size_of::<DeviceCreateSemaphore>() as u32,
-                p_next: 0,
-            },
+            header: MagmaCommandHeader::new(
+                MAGMA_OPCODE_DEVICE_CREATE_SEMAPHORE,
+                std::mem::size_of::<DeviceCreateSemaphore>() as u32,
+            ),
             device: self.object_id,
             _pad0: 0,
             info: *info,

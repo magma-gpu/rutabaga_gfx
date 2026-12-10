@@ -34,6 +34,9 @@ use magma_gpu::magma::MagmaCacheMode;
 use magma_gpu::magma::MagmaCreateBufferInfo;
 use magma_gpu::magma::MagmaCreateQueueInfo;
 use magma_gpu::magma::MagmaCreateSemaphoreInfo;
+use magma_gpu::magma::MagmaDedicatedCreateInfo;
+use magma_gpu::magma::MagmaDedicatedLayoutInfo;
+use magma_gpu::magma::MagmaDedicatedUsageFlags;
 use magma_gpu::magma::MagmaDeviceCreateInfo;
 use magma_gpu::magma::MagmaDeviceType;
 use magma_gpu::magma::MagmaEnumeratePhysicalDevicesInfo;
@@ -48,6 +51,7 @@ use magma_gpu::magma::MagmaImportHandleInfo;
 use magma_gpu::magma::MagmaMapping;
 use magma_gpu::magma::MagmaMemoryProperties;
 use magma_gpu::magma::MagmaPciBusInfo;
+use magma_gpu::magma::MagmaPhysicalDeviceFlags;
 use magma_gpu::magma::MagmaPhysicalDeviceInfo;
 use magma_gpu::magma::MagmaQueueFamilyProperties;
 use magma_gpu::magma::MagmaQueueFlags;
@@ -127,6 +131,10 @@ pub type magma_gpu_map_flags = MagmaGpuMapFlags;
 
 pub type magma_buffer_flag = MagmaBufferFlag;
 
+pub type magma_physical_device_flags = MagmaPhysicalDeviceFlags;
+
+pub type magma_dedicated_usage_flags = MagmaDedicatedUsageFlags;
+
 pub type magma_sync_capability = MagmaSyncCapability;
 
 pub type magma_semaphore_use_flags = MagmaSemaphoreUseFlags;
@@ -154,6 +162,10 @@ pub type magma_handle = MagmaHandle;
 pub type magma_create_buffer_info = MagmaCreateBufferInfo;
 
 pub type magma_import_handle_info = MagmaImportHandleInfo;
+
+pub type magma_dedicated_create_info = MagmaDedicatedCreateInfo;
+
+pub type magma_dedicated_layout_info = MagmaDedicatedLayoutInfo;
 
 pub type magma_device_create_info = MagmaDeviceCreateInfo;
 
@@ -763,6 +775,20 @@ pub unsafe extern "C" fn magma_address_space_unmap_buffer(
         debug!("call: magma_address_space_unmap_buffer");
         let result = address_space.unmap_buffer_gpu(gpu_va, size);
         return_result(result)
+    }))
+    .unwrap_or(MagmaStatus::InternalError as i32)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn magma_address_space_get_properties(
+    address_space: &mut magma_address_space,
+    properties: &mut magma_address_space_properties,
+) -> i32 {
+    catch_unwind(AssertUnwindSafe(|| {
+        debug!("call: magma_address_space_get_properties");
+        let result = address_space.get_properties();
+        *properties = return_on_error!(result);
+        NO_ERROR
     }))
     .unwrap_or(MagmaStatus::InternalError as i32)
 }

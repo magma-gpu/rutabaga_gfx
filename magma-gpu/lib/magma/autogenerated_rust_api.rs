@@ -102,6 +102,73 @@ impl MagmaCreateBufferInfo {
             ..Default::default()
         }
     }
+
+    pub fn dedicated_create_info(&self) -> Option<&MagmaDedicatedCreateInfo> {
+        self.get_extension::<MagmaDedicatedCreateInfo>()
+    }
+
+    pub fn dedicated_create_info_mut(&mut self) -> Option<&mut MagmaDedicatedCreateInfo> {
+        unsafe { self.get_extension_mut::<MagmaDedicatedCreateInfo>() }
+    }
+
+    pub fn dedicated_layout_info(&self) -> Option<&MagmaDedicatedLayoutInfo> {
+        self.get_extension::<MagmaDedicatedLayoutInfo>()
+    }
+
+    pub fn dedicated_layout_info_mut(&mut self) -> Option<&mut MagmaDedicatedLayoutInfo> {
+        unsafe { self.get_extension_mut::<MagmaDedicatedLayoutInfo>() }
+    }
+}
+
+impl MagmaDedicatedCreateInfo {
+    pub fn new(
+        width: u32,
+        height: u32,
+        layers: u32,
+        drm_format: u32,
+        usage: MagmaDedicatedUsageFlags,
+        modifier: u64,
+    ) -> MagmaDedicatedCreateInfo {
+        MagmaDedicatedCreateInfo {
+            header: MagmaStructureTypeHeader {
+                stype: MagmaStructureType::DedicatedCreateInfo as u32,
+                size: std::mem::size_of::<MagmaDedicatedCreateInfo>() as u32,
+                p_next: 0,
+            },
+            width,
+            height,
+            layers,
+            drm_format,
+            usage,
+            modifier,
+            ..Default::default()
+        }
+    }
+}
+
+impl MagmaDedicatedLayoutInfo {
+    pub fn new(
+        size: u64,
+        modifier: u64,
+        num_planes: u32,
+        cache_mode: MagmaCacheMode,
+        strides: [u32; 4],
+        offsets: [u32; 4],
+    ) -> MagmaDedicatedLayoutInfo {
+        MagmaDedicatedLayoutInfo {
+            header: MagmaStructureTypeHeader {
+                stype: MagmaStructureType::DedicatedLayoutInfo as u32,
+                size: std::mem::size_of::<MagmaDedicatedLayoutInfo>() as u32,
+                p_next: 0,
+            },
+            size,
+            modifier,
+            num_planes,
+            cache_mode,
+            strides,
+            offsets,
+        }
+    }
 }
 
 impl MagmaDeviceCreateInfo {
