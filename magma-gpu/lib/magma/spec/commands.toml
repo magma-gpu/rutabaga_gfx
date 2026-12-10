@@ -12,7 +12,6 @@ inputs = [
 output = "MagmaStatus"
 aspects = [ "ffi", "rust_api" ]
 manual = true
-response = true
 
 [[commands]]
 name = "MagmaPhysicalDeviceCreateDevice"
@@ -22,7 +21,7 @@ inputs = [
 ]
 output = "MagmaStatus"
 aspects = [ "common" ]
-response = true
+response = { mode = "optional", return_field = "status" }
 
 [[commands]]
 name = "MagmaDeviceGetMemoryBudget"
@@ -33,7 +32,7 @@ inputs = [
 ]
 output = "MagmaStatus"
 aspects = [ "common" ]
-response = true
+response = { mode = "required", return_field = "status" }
 
 [[commands]]
 name = "MagmaDeviceCreateBuffer"
@@ -45,7 +44,7 @@ inputs = [
 output = "MagmaStatus"
 aspects = [ "common" ]
 manual = true
-response = true
+response = { mode = "optional", return_field = "status" }
 
 [[commands]]
 name = "MagmaDeviceCreateAddressSpace"
@@ -55,7 +54,7 @@ inputs = [
 ]
 output = "MagmaStatus"
 aspects = [ "common" ]
-response = true
+response = { mode = "optional", return_field = "status" }
 
 [[commands]]
 name = "MagmaDeviceCreateQueue"
@@ -67,7 +66,7 @@ inputs = [
 ]
 output = "MagmaStatus"
 aspects = [ "common" ]
-response = true
+response = { mode = "optional", return_field = "status" }
 
 [[commands]]
 name = "MagmaDeviceRelease"
@@ -133,7 +132,7 @@ inputs = [
 ]
 output = "MagmaStatus"
 aspects = [ "common" ]
-response = true
+response = { mode = "optional", return_field = "status" }
 
 [[commands]]
 name = "MagmaDeviceCreateSemaphore"
@@ -144,7 +143,7 @@ inputs = [
 ]
 output = "MagmaStatus"
 aspects = [ "common" ]
-response = true
+response = { mode = "optional", return_field = "status" }
 
 [[commands]]
 name = "MagmaSemaphoreRelease"
@@ -196,7 +195,7 @@ inputs = [
 ]
 output = "MagmaStatus"
 aspects = [ "common" ]
-response = true
+response = { mode = "optional", return_field = "status" }
 
 # Wait for a timeline semaphore to reach `point` or until `rel_timeout_ns`
 # elapses (`rel_timeout_ns` is a relative timeout in nanoseconds;
@@ -212,7 +211,7 @@ inputs = [
 ]
 output = "MagmaStatus"
 aspects = [ "common" ]
-response = true
+response = { mode = "required", return_field = "status" }
 
 [[commands]]
 name = "MagmaSemaphoreTimelineSignal"
@@ -223,7 +222,7 @@ inputs = [
 ]
 output = "MagmaStatus"
 aspects = [ "common" ]
-response = true
+response = { mode = "optional", return_field = "status" }
 
 [[commands]]
 name = "MagmaSemaphoreTimelineQuery"
@@ -234,7 +233,7 @@ inputs = [
 ]
 output = "MagmaStatus"
 aspects = [ "common" ]
-response = true
+response = { mode = "required", return_field = "status" }
 
 [[commands]]
 name = "MagmaPhysicalDeviceQuery"
@@ -255,7 +254,7 @@ inputs = [
 ]
 output = "MagmaStatus"
 aspects = [ "common" ]
-response = true
+response = { mode = "required", return_field = "status" }
 
 # Simple whole-buffer CPU mapping convenience (primarily needed for backends
 # like Windows/WDDM where CPU access requires D3DKMTLock2/Unlock2 rather than
@@ -355,7 +354,7 @@ inputs = [
 ]
 output = "MagmaStatus"
 aspects = [ "common" ]
-response = true
+response = { mode = "optional", return_field = "status" }
 
 # Directly map a buffer into a GPU address space synchronously.
 [[commands]]
@@ -371,7 +370,7 @@ inputs = [
 ]
 output = "MagmaStatus"
 aspects = [ "common" ]
-response = true
+response = { mode = "optional", return_field = "status" }
 
 # Directly unmap a GPU VA range from a GPU address space synchronously.
 [[commands]]
@@ -384,4 +383,4 @@ inputs = [
 ]
 output = "MagmaStatus"
 aspects = [ "common" ]
-response = true
+response = { mode = "optional", return_field = "status" }
