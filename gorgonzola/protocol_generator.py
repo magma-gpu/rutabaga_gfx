@@ -129,6 +129,29 @@ pub struct {api}CommandHeader {{
 """
 
 EXTENSIBLE_COMMAND_TRAIT = """\
+impl {api}CommandHeader {{
+    /// Append an extension structure to the end of the command header's `p_next` chain.
+    ///
+    /// # Safety
+    /// `next` must point to a valid extensible structure whose memory remains valid
+    /// while the chain is referenced.
+    pub unsafe fn push_next<T: {api}TaggedStructure + {api}Extends<Self>>(
+        &mut self,
+        next: &mut T,
+    ) {{
+        if self.p_next == 0 {{
+            self.p_next = (next.header_mut() as *mut {api}StructureTypeHeader) as usize as u64;
+        }} else {{
+            let mut curr = self.p_next as usize as *mut {api}StructureTypeHeader;
+            while ((*curr).p_next as usize) != 0 {{
+                curr = ((*curr).p_next as usize) as *mut {api}StructureTypeHeader;
+            }}
+            (*curr).p_next =
+                (next.header_mut() as *mut {api}StructureTypeHeader) as usize as u64;
+        }}
+    }}
+}}
+
 /// Trait implemented by wire command structs supporting a `p_next` extension chain.
 ///
 /// # Safety
@@ -142,20 +165,14 @@ pub unsafe trait {api}ExtensibleCommand {{
     /// # Safety
     /// `next` must point to a valid extensible structure whose memory remains valid
     /// while the chain is referenced.
-    unsafe fn push_next<T: {api}TaggedStructure + {api}Extends<Self>>(&mut self, next: &mut T)
+    unsafe fn push_next<T: {api}TaggedStructure + {api}Extends<{api}CommandHeader>>(
+        &mut self,
+        next: &mut T,
+    )
     where
         Self: Sized,
     {{
-        if self.header().p_next == 0 {{
-            self.header_mut().p_next =
-                (next.header_mut() as *mut {api}StructureTypeHeader) as usize as u64;
-        }} else {{
-            let mut curr = self.header().p_next as usize as *mut {api}StructureTypeHeader;
-            while ((*curr).p_next as usize) != 0 {{
-                curr = ((*curr).p_next as usize) as *mut {api}StructureTypeHeader;
-            }}
-            (*curr).p_next = (next.header_mut() as *mut {api}StructureTypeHeader) as usize as u64;
-        }}
+        self.header_mut().push_next(next);
     }}
 }}
 """
@@ -418,11 +435,10 @@ class ProtocolGenerator(BaseGenerator):
         w.write_line('}')
         for parent in obj.extends:
             w.write_line(f'unsafe impl {api}Extends<{parent.name}> for {obj.name} {{}}')
-        for cmd in obj.extends_commands:
-            if cmd.req_struct is not None and (cmd.aspect_mask & self.ASPECT_MASK):
-                w.write_line(
-                    f'unsafe impl {api}Extends<{cmd.req_struct.name}> for {obj.name} {{}}'
-                )
+        if obj.extends_command_header:
+            w.write_line(
+                f'unsafe impl {api}Extends<{api}CommandHeader> for {obj.name} {{}}'
+            )
 
         variant_name = normalize_command_name(obj.name, api)
         self.ext_variants.append(f'{variant_name}({obj.name})')

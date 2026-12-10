@@ -228,7 +228,7 @@ class GorgonzolaExtensibleStruct(GorgonzolaStruct):
     stype: str = ''
     stype_value: int = 0
     extends: T.List[GorgonzolaExtensibleStruct] = field(default_factory=list)
-    extends_commands: T.List[GorgonzolaCommand] = field(default_factory=list)
+    extends_command_header: bool = False
     rust_member_name: T.Optional[str] = None
     initial_offset: int = STRUCTURE_TYPE_HEADER_SIZE
 
