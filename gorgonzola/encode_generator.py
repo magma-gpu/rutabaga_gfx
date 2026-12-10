@@ -114,7 +114,10 @@ class EncodeGenerator(BaseGenerator):
             m for m in obj.req_struct.members
             if isinstance(m.type, GorgonzolaExtensibleStruct)
         ]
-        has_cmd_p_next = bool(self.api_data.extensible_structs)
+        has_cmd_p_next = any(
+            s.extends_command_header
+            for s in self.api_data.extensible_structs_for_aspect(self.ASPECT_MASK)
+        )
 
         w.write_fn(
             f'encode_{cmd_snake}',

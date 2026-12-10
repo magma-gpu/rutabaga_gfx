@@ -158,6 +158,7 @@ class Struct(T.TypedDict, total=False):
 class ExtensibleStruct(Struct, total=False):
     stype: Stype
     extends: T.Union[str, T.List[str]]
+    extends_command_header: bool
     rust_member_name: str
 
 
@@ -203,7 +204,6 @@ class ApiGenerator:
         self.common_api_data = ApiData()
         self.api_info = ApiInfo()
         self.copyright_info = CopyrightInfo()
-        self._raw_extends: T.List[T.Tuple[str, T.List[str]]] = []
 
     def _parse_aspect_mask(
         self, item: T.Mapping[str, object], default: ApiAspectMask = ApiAspectMask.COMMON
@@ -233,7 +233,6 @@ class ApiGenerator:
         self._parse_definitions_toml()
         self._parse_structs_toml()
         self._parse_commands_toml()
-        self._resolve_extends()
 
         post_processed_api_data = PostProcessedApiData(self.common_api_data)
         self._configure_generators(output_data, post_processed_api_data)
@@ -400,11 +399,13 @@ class ApiGenerator:
         stype = stype_data.get('name', '')
         stype_value = stype_data.get('value', 0)
         rust_member_name = struct_data.get('rust_member_name')
+        extends_command_header = struct_data.get('extends_command_header', False)
         struct_obj = GorgonzolaExtensibleStruct(
             name=name,
             members=[],
             stype=stype,
             stype_value=stype_value,
+            extends_command_header=extends_command_header,
             rust_member_name=rust_member_name,
         )
         self._add_type(struct_obj, aspect_mask)
@@ -505,22 +506,19 @@ class ApiGenerator:
 
             extends_raw = s.get('extends')
             if isinstance(extends_raw, str):
-                self._raw_extends.append((name, [extends_raw]))
+                extends_names = [extends_raw]
             elif isinstance(extends_raw, list):
-                self._raw_extends.append((name, [str(target) for target in extends_raw]))
+                extends_names = [str(target) for target in extends_raw]
+            else:
+                extends_names = []
 
-    def _resolve_extends(self) -> None:
-        for name, extends_names in self._raw_extends:
-            struct_obj = self.common_api_data.extensible_structs[name]
             for target_name in extends_names:
                 if target_name in self.common_api_data.extensible_structs:
                     struct_obj.extends.append(self.common_api_data.extensible_structs[target_name])
-                elif target_name in self.common_api_data.commands:
-                    struct_obj.extends_commands.append(self.common_api_data.commands[target_name])
                 else:
                     raise ValueError(
                         f"Extensible struct '{name}' specifies extends='{target_name}', "
-                        'which is neither a defined extensible struct nor a defined command.'
+                        'which is not a defined extensible struct.'
                     )
 
     def _parse_commands_toml(self) -> None:
