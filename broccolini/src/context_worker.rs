@@ -165,7 +165,7 @@ pub fn run_context_worker_loop(
                     )?;
                     rutabaga.context_attach_resource(ctx_id, res_id)?;
 
-                    let mut flags = 0u32;
+                    let mut flags: u32 = 0;
                     let map_info = if let Ok(info) = rutabaga.map_info(res_id) {
                         flags |= BROCCOLINI_RESOURCE_FLAG_MAP_INFO;
                         info

@@ -257,7 +257,7 @@ impl VirtioGpuTransport for KumquatVirtioGpu {
         let mut already_signaled = Vec::new();
         let mut fences: Vec<Option<MagmaGpuHandle>> =
             (0..sync_handles.len()).map(|_| None).collect();
-        let mut pending_count = 0usize;
+        let mut pending_count: usize = 0;
         let mut has_unsignaled = false;
 
         for (idx, target) in targets.into_iter().enumerate() {

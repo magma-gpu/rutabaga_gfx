@@ -124,7 +124,7 @@ impl ZygoteChannel {
         fence_write_desc: OwnedDescriptor,
     ) -> RutabagaResult<Stream<BroccoliniProtocol>> {
         let mut debug_name = [0u8; 64];
-        let mut nlen = 0u32;
+        let mut nlen: u32 = 0;
         if let Some(name) = context_name {
             let bytes = name.as_bytes();
             let copy_len = bytes.len().min(debug_name.len() - 1);

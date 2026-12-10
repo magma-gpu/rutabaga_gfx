@@ -261,7 +261,7 @@ pub fn vm_unmap_sync(fd: BorrowedFd<'_>, vm_id: u32, va: u64, size: u64) -> Resu
 }
 
 pub fn bo_create(fd: BorrowedFd<'_>, size: u64, is_cached: bool) -> Result<(u32, usize)> {
-    let mut flags = 0u32;
+    let mut flags: u32 = 0;
     if is_cached {
         flags |= DRM_PANTHOR_BO_WB_MMAP;
     }

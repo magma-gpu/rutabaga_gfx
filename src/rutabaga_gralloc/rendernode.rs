@@ -30,9 +30,9 @@ pub struct drm_version {
 
 const DRM_IOCTL_BASE: u32 = 0x64;
 const DRM_IOCTL_VERSION: libc::c_ulong = {
-    let dir = 3u32; // _IOC_READ | _IOC_WRITE
+    let dir: u32 = 3; // _IOC_READ | _IOC_WRITE
     let type_ = DRM_IOCTL_BASE;
-    let nr = 0x00u32;
+    let nr: u32 = 0x00;
     let size = std::mem::size_of::<drm_version>() as u32;
     ((dir << 30) | (size << 16) | (type_ << 8) | nr) as libc::c_ulong
 };

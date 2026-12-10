@@ -233,17 +233,17 @@ pub fn xe_query_gt_list(fd: BorrowedFd<'_>) -> Result<(u32, u16, u16, u16)> {
 }
 
 pub fn xe_query_gt_topology(fd: BorrowedFd<'_>) -> Result<(u64, u32, u64, u32)> {
-    let mut geo_dss_mask = 0u64;
-    let mut geo_dss_num_bytes = 0u32;
-    let mut eu_per_dss_mask = 0u64;
-    let mut l3_banks = 0u32;
+    let mut geo_dss_mask: u64 = 0;
+    let mut geo_dss_num_bytes: u32 = 0;
+    let mut eu_per_dss_mask: u64 = 0;
+    let mut l3_banks: u32 = 0;
 
     let Ok(topo_bytes) = xe_device_query::<[u8], u8, ()>(fd, DRM_XE_DEVICE_QUERY_GT_TOPOLOGY)
     else {
         return Ok((geo_dss_mask, geo_dss_num_bytes, eu_per_dss_mask, l3_banks));
     };
 
-    let mut offset = 0usize;
+    let mut offset: usize = 0;
     while offset + 8 <= topo_bytes.len() {
         let gt_id = u16::from_ne_bytes([topo_bytes[offset], topo_bytes[offset + 1]]);
         let topo_type = u16::from_ne_bytes([topo_bytes[offset + 2], topo_bytes[offset + 3]]) as u32;

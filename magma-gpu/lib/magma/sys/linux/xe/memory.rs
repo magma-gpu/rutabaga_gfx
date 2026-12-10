@@ -138,7 +138,7 @@ impl XeBuffer {
             return Err(Error::InvalidArgs);
         }
 
-        let mut flags = 0u32;
+        let mut flags: u32 = 0;
         if is_scanout {
             flags |= DRM_XE_GEM_CREATE_FLAG_SCANOUT;
         }
@@ -156,7 +156,7 @@ impl XeBuffer {
         };
         let map_info = create_info.cache_mode.map_info();
 
-        let mut placement = 0u32;
+        let mut placement: u32 = 0;
         let mut needs_visible_vram = false;
         for (i, heap) in mem_heaps.iter().enumerate() {
             if (create_info.heap_mask & (1u32 << i)) == 0 {
