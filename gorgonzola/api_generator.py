@@ -160,6 +160,7 @@ class Struct(T.TypedDict, total=False):
 class ExtensibleStruct(Struct, total=False):
     stype: Stype
     extends: T.Union[str, T.List[str]]
+    extends_responses: T.Union[str, T.List[str]]
     rust_member_name: str
 
 
@@ -211,6 +212,7 @@ class ApiGenerator:
         self.api_info = ApiInfo()
         self.copyright_info = CopyrightInfo()
         self._raw_extends: T.List[T.Tuple[str, T.List[str]]] = []
+        self._raw_extends_responses: T.List[T.Tuple[str, T.List[str]]] = []
 
     def _parse_aspect_mask(
         self, item: T.Mapping[str, object], default: ApiAspectMask = ApiAspectMask.COMMON
@@ -516,6 +518,21 @@ class ApiGenerator:
             elif isinstance(extends_raw, list):
                 self._raw_extends.append((name, [str(target) for target in extends_raw]))
 
+            extends_responses_raw = s.get('extends_responses')
+            if isinstance(extends_responses_raw, str):
+                self._raw_extends_responses.append((name, [extends_responses_raw]))
+            elif isinstance(extends_responses_raw, list):
+                if not all(isinstance(target, str) for target in extends_responses_raw):
+                    raise ValueError(
+                        f"Extensible struct '{name}' has non-string entry in extends_responses."
+                    )
+                self._raw_extends_responses.append((name, list(extends_responses_raw)))
+            elif extends_responses_raw is not None:
+                raise ValueError(
+                    f"Extensible struct '{name}' has invalid extends_responses "
+                    f"'{extends_responses_raw!r}'; expected a string or list of strings."
+                )
+
     def _resolve_extends(self) -> None:
         for name, extends_names in self._raw_extends:
             struct_obj = self.common_api_data.extensible_structs[name]
@@ -529,6 +546,22 @@ class ApiGenerator:
                         f"Extensible struct '{name}' specifies extends='{target_name}', "
                         'which is neither a defined extensible struct nor a defined command.'
                     )
+
+        for name, response_targets in self._raw_extends_responses:
+            struct_obj = self.common_api_data.extensible_structs[name]
+            for cmd_name in response_targets:
+                cmd = self.common_api_data.commands.get(cmd_name)
+                if cmd is None:
+                    raise ValueError(
+                        f"Extensible struct '{name}' specifies extends_responses='{cmd_name}', "
+                        'which is not a defined command.'
+                    )
+                if not cmd.has_response:
+                    raise ValueError(
+                        f"Extensible struct '{name}' specifies extends_responses='{cmd_name}', "
+                        'but that command does not declare a wire response.'
+                    )
+                struct_obj.extends_responses.append(cmd)
 
     def _parse_commands_toml(self) -> None:
         commands_path = self.directory / 'commands.toml'

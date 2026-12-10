@@ -403,6 +403,7 @@ class PostProcessedApiData:
                                 stype_value=obj.stype_value,
                                 extends=list(obj.extends),
                                 extends_commands=list(obj.extends_commands),
+                                extends_responses=list(obj.extends_responses),
                                 rust_member_name=obj.rust_member_name,
                                 initial_offset=STRUCTURE_TYPE_HEADER_SIZE,
                             )
@@ -540,6 +541,8 @@ class PostProcessedApiData:
                     ext.aspect_mask |= parent.aspect_mask
                     stack.extend(parent.extends)
                 for cmd in ext.extends_commands:
+                    ext.aspect_mask |= cmd.aspect_mask & ApiAspectMask.WIRE
+                for cmd in ext.extends_responses:
                     ext.aspect_mask |= cmd.aspect_mask & ApiAspectMask.WIRE
 
         self._propagate_type_dependencies()

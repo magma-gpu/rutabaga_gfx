@@ -460,6 +460,11 @@ class ProtocolGenerator(BaseGenerator):
                 w.write_line(
                     f'unsafe impl {api}Extends<{cmd.req_struct.name}> for {obj.name} {{}}'
                 )
+        for cmd in obj.extends_responses:
+            if cmd.resp_struct is not None and (cmd.aspect_mask & self.ASPECT_MASK):
+                w.write_line(
+                    f'unsafe impl {api}Extends<{cmd.resp_struct.name}> for {obj.name} {{}}'
+                )
 
         variant_name = normalize_command_name(obj.name, api)
         self.ext_variants.append(f'{variant_name}({obj.name})')
@@ -539,6 +544,8 @@ class ProtocolGenerator(BaseGenerator):
         if obj.resp_struct:
             resp_name = obj.resp_struct.name
             self._emit_command_struct(resp_name, obj.resp_struct)
+            if self._extensible_preamble_emitted:
+                self._emit_extensible_command_impl(resp_name)
             w = self.code_writer
             w.write_line()
             w.write_line(f'impl {api}CommandReply for {req_name} {{')
