@@ -5,6 +5,7 @@ use std::os::fd::AsFd;
 use std::sync::Arc;
 
 use crate::magma::defines::MagmaAddressSpaceProperties;
+use crate::magma::defines::MagmaCacheMode;
 use crate::magma::defines::MagmaCreateBufferInfo;
 use crate::magma::defines::MagmaMappedMemoryRange;
 use crate::magma::error::Error;
@@ -125,6 +126,7 @@ impl KgslBuffer {
     pub fn new(
         physical_device: Arc<dyn BackendPhysicalDevice>,
         dma_heap: Option<&DmaHeap>,
+        has_iocoherent: bool,
         create_info: &MagmaCreateBufferInfo,
     ) -> Result<KgslBuffer> {
         let fd = physical_device.as_fd().unwrap();
@@ -135,7 +137,12 @@ impl KgslBuffer {
                 os_handle: dmabuf_fd.try_clone()?,
                 handle_type: MAGMA_GPU_HANDLE_TYPE_MEM_DMABUF,
             };
-            let id = ioctl::gpuobj_import_dmabuf(fd, &import_handle, true)?;
+            let import_cache = if has_iocoherent {
+                MagmaCacheMode::WriteBackCoherent
+            } else {
+                MagmaCacheMode::WriteBack
+            };
+            let id = ioctl::gpuobj_import_dmabuf(fd, &import_handle, import_cache, has_iocoherent)?;
             let map_info = if create_info.cache_mode.is_cpu_accessible() {
                 Some(MAGMA_MAP_CACHE_CACHED | MAGMA_MAP_ACCESS_RW)
             } else {
@@ -151,7 +158,7 @@ impl KgslBuffer {
         }
 
         let (id, _gpuaddr) =
-            ioctl::gpumem_alloc_id(fd, create_info.size, create_info.cache_mode.is_cached())?;
+            ioctl::gpumem_alloc_id(fd, create_info.size, create_info.cache_mode, has_iocoherent)?;
 
         Ok(KgslBuffer {
             physical_device,
@@ -169,12 +176,6 @@ impl KgslBuffer {
         map_info: Option<u32>,
         dmabuf_fd: Option<OwnedDescriptor>,
     ) -> Result<KgslBuffer> {
-        let map_info = if dmabuf_fd.is_some() {
-            map_info.map(|_| MAGMA_MAP_CACHE_CACHED | MAGMA_MAP_ACCESS_RW)
-        } else {
-            map_info
-        };
-
         Ok(KgslBuffer {
             physical_device,
             id,

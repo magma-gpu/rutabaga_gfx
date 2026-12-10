@@ -85,7 +85,7 @@ impl PlatformPhysicalDevice for KgslDeviceDescriptor {
 
     fn import(&self, handle: MagmaGpuHandle) -> Result<u32> {
         let fd = self.as_fd().unwrap();
-        ioctl::gpuobj_import_dmabuf(fd, &handle, true)
+        ioctl::gpuobj_import_dmabuf(fd, &handle, MagmaCacheMode::empty(), false)
     }
 
     fn close(&self, gem_handle: u32) {
@@ -114,11 +114,13 @@ impl GenericPhysicalDevice for KgslDeviceDescriptor {
 impl BackendPhysicalDevice for KgslDeviceDescriptor {}
 
 const DEFAULT_KGSL_GPU_VA64_SIZE: u64 = 0x40_0000_0000; // 256 GiB
+const DEFAULT_UCHE_TRAP_BASE: u64 = 0x1fffffffff000;
 
 #[derive(Debug)]
 pub struct KgslPhysicalDevice {
     node: LinuxDeviceNode,
     dma_heap: Option<Arc<DmaHeap>>,
+    has_iocoherent: bool,
     gpu_id: u32,
     vbo_size: u64,
     adreno_info: MagmaAdrenoDeviceInfo,
@@ -128,6 +130,7 @@ pub struct KgslPhysicalDevice {
 pub struct Kgsl {
     physical_device: Arc<dyn BackendPhysicalDevice>,
     dma_heap: Option<Arc<DmaHeap>>,
+    has_iocoherent: bool,
     mem_heaps: Vec<MagmaHeap>,
     vbo_size: u64,
     semaphore_notify: Arc<(Mutex<u64>, Condvar)>,
@@ -162,6 +165,8 @@ impl KgslPhysicalDevice {
         #[allow(clippy::unnecessary_cast)] // c_ulong is u32 on 32-bit targets
         let gmem_base = ioctl::get_u64_prop(fd, KGSL_PROP_UCHE_GMEM_VADDR)
             .unwrap_or(devinfo.gmem_gpubaseaddr as u64);
+        let uche_trap_base =
+            ioctl::get_u64_prop(fd, KGSL_PROP_UCHE_TRAP_BASE).unwrap_or(DEFAULT_UCHE_TRAP_BASE);
         let ubwc_mode = ioctl::get_u32_prop(fd, KGSL_PROP_UBWC_MODE).unwrap_or(0);
         let highest_bank_bit = ioctl::get_u32_prop(fd, KGSL_PROP_HIGHEST_BANK_BIT).unwrap_or(0);
         let raytracing = ioctl::get_u32_prop(fd, KGSL_PROP_IS_RAYTRACING_ENABLED).unwrap_or(0);
@@ -185,7 +190,7 @@ impl KgslPhysicalDevice {
             chip_id,
             gmem_size,
             gmem_base,
-            uche_trap_base: 0,
+            uche_trap_base,
             gpu_id,
             highest_bank_bit,
             ubwc_swizzle,
@@ -194,15 +199,24 @@ impl KgslPhysicalDevice {
             flags: 0,
         };
 
+        let iocoherent_wb_flags =
+            (KGSL_CACHEMODE_WRITEBACK << KGSL_CACHEMODE_SHIFT) | KGSL_MEMFLAGS_IOCOHERENT;
+        let has_iocoherent = ioctl::is_memory_type_supported(fd, iocoherent_wb_flags);
+
         // 8 GiB unified memory heap
         let heap_size = 8 * 1024 * 1024 * 1024;
-        // When a dma-buf system heap is available, KgslBuffer::new allocates WB +
-        // IOCOHERENT dma-bufs exclusively; advertising only WriteBackCoherent
+        // When a dma-buf system heap is available, KgslBuffer::new allocates cached
+        // system-heap dma-bufs exclusively; advertising only the matching WB mode
         // keeps guest/host Virtio-GPU cacheability identical.
-        let supported_cache_modes = if dma_heap.is_some() {
+        let cached_mode = if has_iocoherent {
             MagmaCacheMode::WriteBackCoherent
         } else {
-            MagmaCacheMode::WriteBackCoherent | MagmaCacheMode::WriteCombining
+            MagmaCacheMode::WriteBack
+        };
+        let supported_cache_modes = if dma_heap.is_some() {
+            cached_mode
+        } else {
+            cached_mode | MagmaCacheMode::WriteCombining
         };
         let mem_heaps = vec![MagmaHeap {
             heap_size,
@@ -215,6 +229,7 @@ impl KgslPhysicalDevice {
         KgslPhysicalDevice {
             node: LinuxDeviceNode::new(path, descriptor),
             dma_heap,
+            has_iocoherent,
             gpu_id,
             vbo_size,
             adreno_info,
@@ -242,6 +257,7 @@ impl GenericPhysicalDevice for KgslPhysicalDevice {
         Ok(Arc::new(Kgsl::new(
             device_descriptor,
             self.dma_heap.clone(),
+            self.has_iocoherent,
             self.mem_heaps.clone(),
             self.vbo_size,
         )))
@@ -298,12 +314,14 @@ impl Kgsl {
     pub fn new(
         physical_device: Arc<dyn BackendPhysicalDevice>,
         dma_heap: Option<Arc<DmaHeap>>,
+        has_iocoherent: bool,
         mem_heaps: Vec<MagmaHeap>,
         vbo_size: u64,
     ) -> Kgsl {
         Kgsl {
             physical_device,
             dma_heap,
+            has_iocoherent,
             mem_heaps,
             vbo_size,
             semaphore_notify: Arc::new((Mutex::new(0), Condvar::new())),
@@ -348,6 +366,7 @@ impl GenericDevice for Kgsl {
         let buf = KgslBuffer::new(
             self.physical_device.clone(),
             self.dma_heap.as_deref(),
+            self.has_iocoherent,
             create_info,
         )?;
         let buf: Arc<dyn BackendBuffer> = Arc::new(buf);
@@ -358,7 +377,13 @@ impl GenericDevice for Kgsl {
     fn import(self: Arc<Kgsl>, info: MagmaImportBufferInfo) -> Result<Arc<dyn BackendBuffer>> {
         let size: usize = info.create_info.size.try_into()?;
         let dmabuf_fd = info.handle.os_handle.try_clone()?;
-        let id = self.physical_device.import(info.handle)?;
+        let fd = self.physical_device.as_fd().unwrap();
+        let id = ioctl::gpuobj_import_dmabuf(
+            fd,
+            &info.handle,
+            info.create_info.cache_mode,
+            self.has_iocoherent,
+        )?;
         if let Some(existing) = self.physical_device.find_buffer(id) {
             return Ok(existing);
         }
