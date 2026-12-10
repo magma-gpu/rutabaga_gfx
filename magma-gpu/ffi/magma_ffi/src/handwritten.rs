@@ -17,9 +17,12 @@ use magma_gpu::magma::parse_enumerate_info;
 use magma_gpu::magma::Buffer;
 use magma_gpu::magma::Device;
 use magma_gpu::magma::MagmaAddressSpaceProperties;
+use magma_gpu::magma::MagmaBufferProperties;
 use magma_gpu::magma::MagmaCreateBufferInfo;
 use magma_gpu::magma::MagmaEnumeratePhysicalDevicesInfo;
 use magma_gpu::magma::MagmaHandle;
+use magma_gpu::magma::MagmaImageCreateInfo;
+use magma_gpu::magma::MagmaImageProperties;
 use magma_gpu::magma::MagmaImportBufferInfo;
 use magma_gpu::magma::MagmaImportHandleInfo;
 use magma_gpu::magma::MagmaMemoryProperties;
@@ -34,7 +37,10 @@ use magma_gpu::magma::PhysicalDevice;
 use magma_gpu::magma::Semaphore;
 use magma_gpu::magma::MAGMA_MAX_MEMORY_HEAPS;
 use magma_gpu::magma::MAGMA_STRUCTURE_TYPE_ADDRESS_SPACE_PROPERTIES;
+use magma_gpu::magma::MAGMA_STRUCTURE_TYPE_BUFFER_PROPERTIES;
 use magma_gpu::magma::MAGMA_STRUCTURE_TYPE_CREATE_BUFFER_INFO;
+use magma_gpu::magma::MAGMA_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+use magma_gpu::magma::MAGMA_STRUCTURE_TYPE_IMAGE_PROPERTIES;
 use magma_gpu::magma::MAGMA_STRUCTURE_TYPE_IMPORT_HANDLE_INFO;
 use magma_gpu::magma::MAGMA_STRUCTURE_TYPE_MEMORY_PROPERTIES;
 use magma_gpu::magma::MAGMA_STRUCTURE_TYPE_PHYSICAL_DEVICE_INFO;
@@ -75,6 +81,8 @@ type magma_semaphore = Semaphore;
 type magma_handle = MagmaHandle;
 #[allow(non_camel_case_types)]
 type magma_create_buffer_info = MagmaCreateBufferInfo;
+#[allow(non_camel_case_types)]
+type magma_buffer_properties = MagmaBufferProperties;
 #[allow(non_camel_case_types)]
 type magma_enumerate_physical_devices_info = MagmaEnumeratePhysicalDevicesInfo;
 
@@ -258,19 +266,35 @@ pub unsafe extern "C" fn magma_device_create_buffer(
         }
 
         let mut import_ext: Option<MagmaImportHandleInfo> = None;
+        let mut has_image_create = false;
         let mut curr = info.header.p_next as usize;
         while curr != 0 {
             let header = &*(curr as *const MagmaStructureTypeHeader);
             let next = header.p_next as usize;
-            if header.stype == MAGMA_STRUCTURE_TYPE_IMPORT_HANDLE_INFO {
-                if import_ext.is_some()
-                    || header.size != std::mem::size_of::<MagmaImportHandleInfo>() as u32
-                {
-                    return MagmaStatus::InvalidArgs as i32;
+            match header.stype {
+                MAGMA_STRUCTURE_TYPE_IMPORT_HANDLE_INFO => {
+                    if import_ext.is_some()
+                        || header.size != std::mem::size_of::<MagmaImportHandleInfo>() as u32
+                    {
+                        return MagmaStatus::InvalidArgs as i32;
+                    }
+                    import_ext = Some(*(curr as *const MagmaImportHandleInfo));
                 }
-                import_ext = Some(*(curr as *const MagmaImportHandleInfo));
+                MAGMA_STRUCTURE_TYPE_IMAGE_CREATE_INFO => {
+                    if has_image_create
+                        || header.size != std::mem::size_of::<MagmaImageCreateInfo>() as u32
+                    {
+                        return MagmaStatus::InvalidArgs as i32;
+                    }
+                    has_image_create = true;
+                }
+                _ => return MagmaStatus::InvalidArgs as i32,
             }
             curr = next;
+        }
+
+        if import_ext.is_some() && has_image_create {
+            return MagmaStatus::InvalidArgs as i32;
         }
 
         if let Some(ext) = import_ext {
@@ -292,6 +316,60 @@ pub unsafe extern "C" fn magma_device_create_buffer(
         let result = device.create_buffer(info);
         let res = return_on_error!(result);
         *buffer_out = Box::into_raw(Box::new(res)) as _;
+        NO_ERROR
+    }))
+    .unwrap_or(MagmaStatus::InternalError as i32)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn magma_buffer_get_properties(
+    buffer: &mut magma_buffer,
+    properties: *mut magma_buffer_properties,
+) -> i32 {
+    catch_unwind(AssertUnwindSafe(|| {
+        debug!("call: magma_buffer_get_properties");
+        if properties.is_null() {
+            return MagmaStatus::InvalidArgs as i32;
+        }
+        let properties = &mut *properties;
+        if properties.header.stype != MAGMA_STRUCTURE_TYPE_BUFFER_PROPERTIES
+            || properties.header.size != std::mem::size_of::<MagmaBufferProperties>() as u32
+        {
+            return MagmaStatus::InvalidArgs as i32;
+        }
+
+        let mut image_props_out: Option<*mut MagmaImageProperties> = None;
+        let mut curr = properties.header.p_next as usize;
+        while curr != 0 {
+            let header = &*(curr as *const MagmaStructureTypeHeader);
+            let next = header.p_next as usize;
+            match header.stype {
+                MAGMA_STRUCTURE_TYPE_IMAGE_PROPERTIES => {
+                    if image_props_out.is_some()
+                        || header.size != std::mem::size_of::<MagmaImageProperties>() as u32
+                    {
+                        return MagmaStatus::InvalidArgs as i32;
+                    }
+                    image_props_out = Some(curr as *mut MagmaImageProperties);
+                }
+                _ => return MagmaStatus::InvalidArgs as i32,
+            }
+            curr = next;
+        }
+
+        let (props, image_props) = return_on_error!(buffer.get_properties());
+        if image_props_out.is_some() && image_props.is_none() {
+            return MagmaStatus::InvalidArgs as i32;
+        }
+
+        properties.size = props.size;
+        properties.cache_mode = props.cache_mode;
+        if let (Some(out_ptr), Some(img)) = (image_props_out, image_props) {
+            let out = &mut *out_ptr;
+            let saved_header = out.header;
+            *out = img;
+            out.header = saved_header;
+        }
         NO_ERROR
     }))
     .unwrap_or(MagmaStatus::InternalError as i32)

@@ -10,11 +10,13 @@ use crate::util::Handle as MagmaGpuHandle;
 use crate::util::MappedRegion;
 
 use crate::magma::defines::MagmaAddressSpaceProperties;
+use crate::magma::defines::MagmaBufferProperties;
 use crate::magma::defines::MagmaCreateBufferInfo;
 use crate::magma::defines::MagmaCreateQueueInfo;
 use crate::magma::defines::MagmaCreateSemaphoreInfo;
 use crate::magma::defines::MagmaHeap;
 use crate::magma::defines::MagmaHeapBudget;
+use crate::magma::defines::MagmaImageProperties;
 use crate::magma::defines::MagmaImportBufferInfo;
 use crate::magma::defines::MagmaMappedMemoryRange;
 use crate::magma::defines::MagmaPhysicalDeviceInfo;
@@ -165,6 +167,12 @@ pub trait GenericBuffer {
     fn flush(&self, sync_flags: u64, ranges: &[MagmaMappedMemoryRange]) -> Result<()>;
 
     fn get_map_info(&self) -> Option<u32>;
+
+    fn get_properties(
+        &self,
+    ) -> Result<Option<(MagmaBufferProperties, Option<MagmaImageProperties>)>> {
+        Ok(None)
+    }
 
     fn as_gem_handle(&self) -> Option<u32> {
         None

@@ -9,6 +9,8 @@ use crate::util::Handle as MagmaGpuHandle;
 use crate::util::MappedRegion;
 
 use crate::magma::defines::MagmaAddressSpaceProperties;
+use crate::magma::defines::MagmaBufferProperties;
+use crate::magma::defines::MagmaImageProperties;
 use crate::magma::defines::MagmaMappedMemoryRange;
 use crate::magma::defines::MagmaMapping;
 use crate::magma::defines::MagmaPhysicalDeviceFlags;
@@ -27,6 +29,7 @@ pub struct AddressSpace {
 #[derive(Clone)]
 pub struct Buffer {
     buffer: Arc<dyn BackendBuffer>,
+    default_properties: MagmaBufferProperties,
     mapping: Arc<Mutex<Option<Arc<dyn MappedRegion>>>>,
 }
 
@@ -73,9 +76,13 @@ impl AddressSpace {
 }
 
 impl Buffer {
-    pub fn new(buffer: Arc<dyn BackendBuffer>) -> Buffer {
+    pub fn new(
+        buffer: Arc<dyn BackendBuffer>,
+        default_properties: MagmaBufferProperties,
+    ) -> Buffer {
         Buffer {
             buffer,
+            default_properties,
             mapping: Arc::new(Mutex::new(None)),
         }
     }
@@ -86,6 +93,13 @@ impl Buffer {
 
     pub fn get_map_info(&self) -> Option<u32> {
         self.buffer.get_map_info()
+    }
+
+    pub fn get_properties(&self) -> Result<(MagmaBufferProperties, Option<MagmaImageProperties>)> {
+        match self.buffer.get_properties()? {
+            Some(props) => Ok(props),
+            None => Ok((self.default_properties, None)),
+        }
     }
 
     /// Simple whole-buffer CPU mapping convenience (needed for backends like
