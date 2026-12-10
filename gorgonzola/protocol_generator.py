@@ -152,6 +152,18 @@ impl {api}CommandHeader {{
 }}
 """
 
+COMMAND_REPLY_TRAITS = """\
+/// Trait implemented by wire request commands that can produce a reply.
+pub trait {api}CommandReply{supertrait} {{
+    type Resp;
+    const RESP_OPCODE: u16;
+    fn try_from_protocol(msg: {api}Protocol) -> Option<Self::Resp>;
+}}
+
+/// Marker trait implemented by wire request commands that may be sent without a reply.
+pub trait {api}AsyncCommand {{}}
+"""
+
 EXTENSIBLE_COMMAND_TRAIT = """\
 /// Trait implemented by wire command structs supporting a `p_next` extension chain.
 ///
@@ -510,17 +522,44 @@ class ProtocolGenerator(BaseGenerator):
         w.write_line('}')
 
     def emit_command(self, obj: GorgonzolaCommand) -> None:
+        api = self.api_name.pascal
+        api_upper = api.upper()
         assert obj.req_struct is not None
         req_name = obj.req_struct.name
+        cmd_snake = to_snake_case(req_name).upper()
         self._emit_command_struct(req_name, obj.req_struct)
         if self._extensible_preamble_emitted:
             self._emit_extensible_command_impl(req_name)
+        if obj.response != ResponseMode.REQUIRED:
+            self.code_writer.write_line()
+            self.code_writer.write_line(f'impl {api}AsyncCommand for {req_name} {{}}')
         self.req_variants.append(f'{req_name}({req_name})')
         self.req_variant_names.append(req_name)
 
         if obj.resp_struct:
             resp_name = obj.resp_struct.name
             self._emit_command_struct(resp_name, obj.resp_struct)
+            w = self.code_writer
+            w.write_line()
+            w.write_line(f'impl {api}CommandReply for {req_name} {{')
+            with w.indent():
+                w.write_line(f'type Resp = {resp_name};')
+                w.write_line(f'const RESP_OPCODE: u16 = {api_upper}_OPCODE_RESP_{cmd_snake};')
+                w.write_line()
+                w.write_fn(
+                    'try_from_protocol',
+                    [f'msg: {api}Protocol'],
+                    ret='Option<Self::Resp>',
+                    vis='',
+                )
+                with w.indent():
+                    w.write_line('match msg {')
+                    with w.indent():
+                        w.write_match_arm(f'{api}Protocol::{resp_name}(resp)', 'Some(resp)')
+                        w.write_match_arm('_', 'None')
+                    w.write_line('}')
+                w.write_line('}')
+            w.write_line('}')
             self.resp_variants.append(f'{resp_name}({resp_name})')
             self.resp_variant_names.append(resp_name)
             self.reply_capable_variant_names.append(req_name)
@@ -617,6 +656,11 @@ class ProtocolGenerator(BaseGenerator):
                 w.write_raw(
                     EXTENSIBLE_COMMAND_TRAIT.format(api=api).rstrip('\n')
                 )
+            supertrait = f': {api}ExtensibleCommand' if self._extensible_preamble_emitted else ''
+            w.write_line()
+            w.write_raw(
+                COMMAND_REPLY_TRAITS.format(api=api, supertrait=supertrait).rstrip('\n')
+            )
             self.dispatch_all_commands()
             self._emit_protocol_enum()
 
