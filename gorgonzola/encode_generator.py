@@ -146,15 +146,24 @@ class EncodeGenerator(BaseGenerator):
         if obj.resp_struct:
             resp_snake = f'resp_{cmd_snake}'
             resp_variant = obj.resp_struct.name
+            resp_ext_members = [
+                m
+                for m in obj.resp_struct.members
+                if isinstance(m.type, GorgonzolaExtensibleStruct)
+            ]
             w.write_fn(
                 f'encode_{resp_snake}',
                 ['&mut self', f'msg: &{resp_variant}'],
                 ret='std::io::Result<()>',
             )
             with w.indent():
-                if obj.resp_struct.has_dynamic_array:
+                if resp_ext_members or obj.resp_struct.has_dynamic_array:
+                    resp_headers = [
+                        (f'p_next_{m.name}', f'cmd.{m.name}.header')
+                        for m in resp_ext_members
+                    ]
                     self._emit_encode_with_p_next(
-                        'cmd', [], struct_obj=obj.resp_struct, is_command=True
+                        'cmd', resp_headers, struct_obj=obj.resp_struct, is_command=True
                     )
                 else:
                     w.write_line('self.write_bytes(zerocopy::IntoBytes::as_bytes(msg))')
