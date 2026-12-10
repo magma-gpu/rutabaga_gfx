@@ -239,6 +239,12 @@ class CommandKind(Enum):
     METHOD_CALL = 'method_call'
 
 
+class ResponseMode(Enum):
+    NONE = 'none'
+    OPTIONAL = 'optional'
+    REQUIRED = 'required'
+
+
 @dataclass
 class GorgonzolaCommand:
     name: str
@@ -247,11 +253,16 @@ class GorgonzolaCommand:
     opcode: int = 0
     target: T.Optional[str] = None
     is_destructor: bool = False
-    response: bool = False
+    response: ResponseMode = ResponseMode.NONE
+    response_return_field: T.Optional[str] = None
     aspect_mask: ApiAspectMask = ApiAspectMask.COMMON
     manual: bool = False
     req_struct: T.Optional[GorgonzolaStruct] = None
     resp_struct: T.Optional[GorgonzolaStruct] = None
+
+    @property
+    def has_response(self) -> bool:
+        return self.response != ResponseMode.NONE
 
     @property
     def kind(self) -> CommandKind:

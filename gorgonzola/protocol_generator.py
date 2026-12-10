@@ -16,6 +16,7 @@ from gorgonzola.common import (
     GorgonzolaStruct,
     GorgonzolaExtensibleStruct,
     GorgonzolaCommand,
+    ResponseMode,
     to_rust_protocol_type,
 )
 from gorgonzola.post_process import PostProcessedApiData
@@ -201,6 +202,8 @@ class ProtocolGenerator(BaseGenerator):
         self.resp_variants: T.List[str] = []
         self.req_variant_names: T.List[str] = []
         self.resp_variant_names: T.List[str] = []
+        self.reply_capable_variant_names: T.List[str] = []
+        self.reply_required_variant_names: T.List[str] = []
 
     def _emit_layout_entries(
         self, obj: GorgonzolaStruct, is_header_struct: bool = False
@@ -232,7 +235,7 @@ class ProtocolGenerator(BaseGenerator):
             assert cmd.req_struct is not None
             cmd_snake = to_snake_case(cmd.req_struct.name).upper()
             req_opcodes.append(f'pub const {api_upper}_OPCODE_{cmd_snake}: u16 = {cmd.opcode};')
-            if cmd.response:
+            if cmd.has_response:
                 val = 0x8000 | int(cmd.opcode)
                 resp_opcode = f'0x{val:04x}'
                 resp_opcodes.append(
@@ -520,6 +523,9 @@ class ProtocolGenerator(BaseGenerator):
             self._emit_command_struct(resp_name, obj.resp_struct)
             self.resp_variants.append(f'{resp_name}({resp_name})')
             self.resp_variant_names.append(resp_name)
+            self.reply_capable_variant_names.append(req_name)
+            if obj.response == ResponseMode.REQUIRED:
+                self.reply_required_variant_names.append(req_name)
 
     def _emit_protocol_enum(self) -> None:
         if not self.req_variants:
@@ -556,6 +562,34 @@ class ProtocolGenerator(BaseGenerator):
                 w.write_line(
                     f'(self.header().flags & {api_upper}_COMMAND_FLAG_GENERATE_REPLY) != 0'
                 )
+            w.write_line('}')
+            w.write_line()
+            w.write_fn('supports_reply', ['&self'], ret='bool')
+            with w.indent():
+                if self.reply_capable_variant_names:
+                    w.write_line('matches!(')
+                    with w.indent():
+                        w.write_line('self,')
+                        for i, name in enumerate(self.reply_capable_variant_names):
+                            prefix = '' if i == 0 else '| '
+                            w.write_line(f'{prefix}{api}Protocol::{name}(_)')
+                    w.write_line(')')
+                else:
+                    w.write_line('false')
+            w.write_line('}')
+            w.write_line()
+            w.write_fn('requires_reply', ['&self'], ret='bool')
+            with w.indent():
+                if self.reply_required_variant_names:
+                    w.write_line('matches!(')
+                    with w.indent():
+                        w.write_line('self,')
+                        for i, name in enumerate(self.reply_required_variant_names):
+                            prefix = '' if i == 0 else '| '
+                            w.write_line(f'{prefix}{api}Protocol::{name}(_)')
+                    w.write_line(')')
+                else:
+                    w.write_line('false')
             w.write_line('}')
         w.write_line('}')
 

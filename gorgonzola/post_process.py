@@ -451,8 +451,24 @@ class PostProcessedApiData:
             )
             cmd.req_struct.aspect_mask = ApiAspectMask.WIRE
 
-            if cmd.response:
-                resp_members = [m for m in wire_inputs if m.direction == Direction.INOUT]
+            if cmd.has_response:
+                resp_members: T.List[GorgonzolaStructMember] = []
+                inout_members = [m for m in wire_inputs if m.direction == Direction.INOUT]
+                if cmd.response_return_field is not None:
+                    if any(m.name == cmd.response_return_field for m in inout_members):
+                        raise ValueError(
+                            f"Command '{cmd.name}' response return_field "
+                            f"'{cmd.response_return_field}' collides with an inout parameter."
+                        )
+                    resp_members.append(
+                        GorgonzolaStructMember(
+                            name=cmd.response_return_field,
+                            type=cmd.ret,
+                            direction=Direction.INOUT,
+                            is_pointer=False,
+                        )
+                    )
+                resp_members.extend(inout_members)
                 cmd.resp_struct = GorgonzolaStruct(
                     name=f'{cmd_pascal}Resp',
                     members=resp_members,

@@ -12,6 +12,7 @@ from gorgonzola.common import (
     ApiAspectMask,
     ApiData,
     ApiInfo,
+    BaseRustTypeInfo,
     CodecConfig,
     CopyrightInfo,
     Direction,
@@ -30,6 +31,7 @@ from gorgonzola.common import (
     GorgonzolaTypeInstance,
     HandleConversion,
     OutputType,
+    ResponseMode,
     RUST_TYPE_INFO_MAP,
 )
 from gorgonzola.decode_generator import DecodeGenerator
@@ -170,6 +172,11 @@ class CommandInput(MemberSpec, total=False):
     direction: str
 
 
+class ResponseSpec(T.TypedDict, total=False):
+    mode: str
+    return_field: str
+
+
 class Command(T.TypedDict, total=False):
     name: str
     target: str
@@ -177,7 +184,7 @@ class Command(T.TypedDict, total=False):
     output: str
     aspects: T.List[str]
     destructor: bool
-    response: bool
+    response: T.Union[str, ResponseSpec]
     manual: bool
 
 
@@ -540,7 +547,9 @@ class ApiGenerator:
             ret = self.common_api_data.resolve_type_name(ret_name)
             target = command.get('target')
             is_destructor = command.get('destructor', False)
-            response = command.get('response', False)
+            response, response_return_field = self._parse_command_response(
+                name, command.get('response'), aspect_mask, ret
+            )
 
             opcode_val = 0
             if aspect_mask & ApiAspectMask.WIRE:
@@ -560,10 +569,83 @@ class ApiGenerator:
                     target=target,
                     is_destructor=is_destructor,
                     response=response,
+                    response_return_field=response_return_field,
                     manual=manual,
                 ),
                 aspect_mask,
             )
+
+    def _parse_command_response(
+        self,
+        name: str,
+        response_raw: object,
+        aspect_mask: ApiAspectMask,
+        ret: GorgonzolaTypeInstance,
+    ) -> T.Tuple[ResponseMode, T.Optional[str]]:
+        response_return_field: T.Optional[str] = None
+        if response_raw is None:
+            response = ResponseMode.NONE
+        elif isinstance(response_raw, str):
+            try:
+                response = ResponseMode(response_raw)
+            except ValueError as err:
+                raise ValueError(
+                    f"Command '{name}' has invalid response mode '{response_raw}'; "
+                    "expected 'none', 'optional', or 'required'."
+                ) from err
+        elif isinstance(response_raw, dict):
+            unknown_keys = set(response_raw.keys()) - {'mode', 'return_field'}
+            if unknown_keys:
+                raise ValueError(
+                    f"Command '{name}' response table has unknown keys: {sorted(unknown_keys)}."
+                )
+            mode_raw = response_raw.get('mode')
+            if not isinstance(mode_raw, str):
+                raise ValueError(
+                    f"Command '{name}' response table must specify string 'mode' "
+                    "('none', 'optional', or 'required')."
+                )
+            try:
+                response = ResponseMode(mode_raw)
+            except ValueError as err:
+                raise ValueError(
+                    f"Command '{name}' has invalid response mode '{mode_raw}'; "
+                    "expected 'none', 'optional', or 'required'."
+                ) from err
+            return_field_raw = response_raw.get('return_field')
+            if return_field_raw is not None:
+                if not isinstance(return_field_raw, str) or not return_field_raw.isidentifier():
+                    raise ValueError(
+                        f"Command '{name}' has invalid response return_field "
+                        f"'{return_field_raw!r}'; expected a valid identifier."
+                    )
+                if return_field_raw == 'header':
+                    raise ValueError(
+                        f"Command '{name}' response return_field cannot be reserved name 'header'."
+                    )
+                response_return_field = return_field_raw
+        else:
+            raise ValueError(
+                f"Command '{name}' has invalid response '{response_raw!r}'; "
+                "expected 'none', 'optional', 'required', or a response table."
+            )
+
+        if response != ResponseMode.NONE and not (aspect_mask & ApiAspectMask.WIRE):
+            raise ValueError(
+                f"Command '{name}' sets response='{response.value}' without wire aspect."
+            )
+        if response_return_field is not None:
+            if response == ResponseMode.NONE:
+                raise ValueError(
+                    f"Command '{name}' sets response return_field='{response_return_field}' "
+                    "with response mode 'none'."
+                )
+            if isinstance(ret, BaseRustTypeInfo) and ret.name == 'void':
+                raise ValueError(
+                    f"Command '{name}' sets response return_field='{response_return_field}' "
+                    'but has void output.'
+                )
+        return response, response_return_field
 
     def _parse_fields(self, fields_data: T.List[CommandInput]) -> T.List[GorgonzolaStructMember]:
         fields = []
