@@ -418,8 +418,8 @@ impl PrimaryConnection {
 
             if status == ZX_OK {
                 if (observed & ZX_CHANNEL_READABLE) != 0 {
-                    let mut consumed = 0u64;
-                    let mut imported = 0u64;
+                    let mut consumed: u64 = 0;
+                    let mut imported: u64 = 0;
                     let ev_status = unsafe {
                         magma_fidl_primary_handle_one_event(
                             self.primary_channel.raw(),

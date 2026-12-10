@@ -104,7 +104,7 @@ impl GenericAddressSpace for FuchsiaAddressSpace {
         flags: MagmaGpuMapFlags,
     ) -> Result<()> {
         let buffer_id = buffer.object_id().ok_or(Error::InvalidArgs)?;
-        let mut fidl_flags = 0u64;
+        let mut fidl_flags: u64 = 0;
         if flags.contains(MagmaGpuMapFlags::Read) {
             fidl_flags |= MAGMA_FIDL_MAP_FLAG_READ;
         }

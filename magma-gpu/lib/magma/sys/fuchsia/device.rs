@@ -90,7 +90,7 @@ impl FuchsiaPhysicalDevice {
     }
 
     pub fn query_simple(&self, query_id: u64) -> Result<u64> {
-        let mut result_out = 0u64;
+        let mut result_out: u64 = 0;
         let status = unsafe {
             magma_fidl_device_query(
                 self.device_channel.raw(),
@@ -160,7 +160,7 @@ impl FuchsiaPhysicalDevice {
             if *offset + num_bytes > data.len() {
                 return None;
             }
-            let mut mask = 0u64;
+            let mut mask: u64 = 0;
             for i in 0..num_bytes.min(8) {
                 mask |= (data[*offset + i] as u64) << (8 * i);
             }
@@ -172,11 +172,11 @@ impl FuchsiaPhysicalDevice {
         let subslice_bytes = (max_subslice_count as usize).div_ceil(8);
         let eu_bytes = (max_eu_count as usize).div_ceil(8);
 
-        let mut offset = 0usize;
+        let mut offset: usize = 0;
         let slice_mask = read_le_mask(&data, &mut offset, slice_bytes)?;
 
-        let mut geo_dss_mask = 0u64;
-        let mut eu_per_dss_mask = 0u64;
+        let mut geo_dss_mask: u64 = 0;
+        let mut eu_per_dss_mask: u64 = 0;
 
         for s in 0..max_slice_count {
             if s < 64 && (slice_mask & (1u64 << s)) != 0 {

@@ -61,7 +61,7 @@ impl GenericAddressSpace for AmdGpuAddressSpace {
     ) -> Result<()> {
         let fd = self.physical_device.as_fd().unwrap();
         let gem_handle = buffer.as_gem_handle().ok_or(Error::Unimplemented)?;
-        let mut map_flags = 0u32;
+        let mut map_flags: u32 = 0;
         if flags.contains(MagmaGpuMapFlags::Read) {
             map_flags |= AMDGPU_VM_PAGE_READABLE;
         }
@@ -122,7 +122,7 @@ impl AmdGpuBuffer {
         } else if create_info.vendor_flags & MAGMA_BUFFER_FLAG_AMD_GDS != 0 {
             AMDGPU_GEM_DOMAIN_GDS as u64
         } else {
-            let mut mask = 0u64;
+            let mut mask: u64 = 0;
             for (i, heap) in mem_heaps.iter().enumerate() {
                 if (create_info.heap_mask & (1u32 << i)) != 0 {
                     if has_vram && heap.is_device_local() {

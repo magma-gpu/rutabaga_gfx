@@ -270,7 +270,7 @@ impl RutabagaContext for RemoteContext {
             return;
         };
 
-        let mut flags = 0u32;
+        let mut flags: u32 = 0;
         let info_3d = if let Some(info) = resource.info_3d {
             flags |= RUTABAGA_IMPORT_FLAG_3D_INFO;
             info

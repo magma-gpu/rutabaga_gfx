@@ -228,7 +228,7 @@ pub fn transfer_2d(
     checked_range!(checked_arithmetic!(rect_x + rect_w)?; <= resource_w)?;
     checked_range!(checked_arithmetic!(rect_y + rect_h)?; <= resource_h)?;
 
-    let bytes_per_pixel = 4u64;
+    let bytes_per_pixel: u64 = 4;
 
     let rect_x = rect_x as u64;
     let rect_y = rect_y as u64;
@@ -243,12 +243,12 @@ pub fn transfer_2d(
 
     let mut next_src;
     let mut next_line;
-    let mut current_height = 0u64;
+    let mut current_height: u64 = 0;
     let mut srcs = srcs.iter();
     let mut src_opt = srcs.next();
 
     // Cumulative start offset of the current src.
-    let mut src_start_offset = 0u64;
+    let mut src_start_offset: u64 = 0;
     while let Some(src) = src_opt {
         if current_height >= rect_h {
             break;
