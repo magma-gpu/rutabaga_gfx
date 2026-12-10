@@ -11,6 +11,7 @@ use crate::magma::defines::MagmaCacheMode;
 use crate::magma::defines::MagmaCreateBufferInfo;
 use crate::magma::defines::MagmaCreateQueueInfo;
 use crate::magma::defines::MagmaCreateSemaphoreInfo;
+use crate::magma::defines::MagmaDedicatedUsageFlags;
 use crate::magma::defines::MagmaDeviceType;
 use crate::magma::defines::MagmaEnumeratePhysicalDevicesInfo;
 use crate::magma::defines::MagmaHeap;
@@ -174,7 +175,19 @@ impl PhysicalDevice {
 
 impl Device {
     fn validate_buffer_info(&self, info: &MagmaCreateBufferInfo) -> Result<MagmaCreateBufferInfo> {
-        if info.size == 0 {
+        if let Some(dedicated) = info.dedicated_create_info() {
+            if dedicated.width == 0
+                || dedicated.height == 0
+                || dedicated.layers == 0
+                || dedicated.drm_format == 0
+                || (dedicated.usage.bits() & !MagmaDedicatedUsageFlags::all().bits()) != 0
+            {
+                return Err(Error::InvalidArgs);
+            }
+            if !self.device.supports_dedicated_image_alloc() {
+                return Err(Error::Unimplemented);
+            }
+        } else if info.size == 0 {
             return Err(Error::InvalidArgs);
         }
         let raw_cache = info.cache_mode.bits();
@@ -229,6 +242,12 @@ impl Device {
         let mut normalized = *info;
         normalized.heap_mask = resolved_heap_mask;
         Ok(normalized)
+    }
+
+    pub fn supports_cache_mode(&self, mode: MagmaCacheMode) -> bool {
+        self.mem_heaps
+            .iter()
+            .any(|h| h.is_cpu_visible() && h.supported_cache_modes.contains(mode))
     }
 
     pub fn get_memory_budget(&self, heap_idx: u32) -> Result<MagmaHeapBudget> {

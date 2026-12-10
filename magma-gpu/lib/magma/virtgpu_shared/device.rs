@@ -12,9 +12,14 @@ use crate::util::Reader;
 use zerocopy::IntoBytes;
 
 use crate::magma::decoder::decode;
+use crate::magma::decoder::decode_extensible_struct;
 use crate::magma::defines::MagmaCreateBufferInfo;
 use crate::magma::defines::MagmaCreateQueueInfo;
+use crate::magma::defines::MagmaDedicatedCreateInfo;
+use crate::magma::defines::MagmaDedicatedLayoutInfo;
 use crate::magma::defines::MagmaImportBufferInfo;
+use crate::magma::defines::MagmaStructureTypeHeader;
+use crate::magma::defines::MAGMA_STRUCTURE_TYPE_DEDICATED_LAYOUT_INFO;
 use crate::magma::encoder::Encoder;
 use crate::magma::error::Error;
 use crate::magma::error::Result;
@@ -29,6 +34,7 @@ use crate::magma::protocol::MagmaCommandReply;
 use crate::magma::protocol::MagmaCreateSemaphoreInfo;
 use crate::magma::protocol::MagmaExtends;
 use crate::magma::protocol::MagmaExtensibleCommand;
+use crate::magma::protocol::MagmaExtensibleStruct;
 use crate::magma::protocol::MagmaHeapBudget;
 use crate::magma::protocol::MagmaSemaphoreType;
 use crate::magma::protocol::MagmaVirtCapabilities;
@@ -300,31 +306,99 @@ impl<T: VirtioGpuTransport> GenericDevice for VirtioGpu<T> {
         }))
     }
 
+    fn supports_dedicated_image_alloc(&self) -> bool {
+        true
+    }
+
     fn create_buffer(
         self: Arc<VirtioGpu<T>>,
         create_info: &MagmaCreateBufferInfo,
     ) -> Result<Arc<dyn BackendBuffer>> {
         let object_id = self.transport.next_object_id();
-        let map_info = create_info.cache_mode.map_info();
+        let mut buffer_size = create_info.size as usize;
+        let mut map_info = create_info.cache_mode.map_info();
 
-        let cmd = DeviceCreateBuffer {
-            header: MagmaCommandHeader::with_flags(
-                MAGMA_OPCODE_DEVICE_CREATE_BUFFER,
-                MAGMA_COMMAND_FLAG_GENERATE_REPLY,
-                std::mem::size_of::<DeviceCreateBuffer>() as u32,
-            ),
-            device: self.object_id,
-            _pad0: 0,
-            info: *create_info,
-            buffer_out: object_id,
-            _padding: 0,
+        let dedicated_opt = create_info.dedicated_create_info().copied();
+        let mut layout_out_ptr: Option<*mut MagmaDedicatedLayoutInfo> = None;
+        let mut curr = create_info.header.p_next as usize;
+        while curr != 0 {
+            // SAFETY: Caller-supplied `p_next` chain consists of valid `MagmaStructureTypeHeader` nodes.
+            let header = unsafe { &*(curr as *const MagmaStructureTypeHeader) };
+            if header.stype == MAGMA_STRUCTURE_TYPE_DEDICATED_LAYOUT_INFO {
+                layout_out_ptr = Some(curr as *mut MagmaDedicatedLayoutInfo);
+                break;
+            }
+            curr = header.p_next as usize;
+        }
+
+        let mut wire_info = *create_info;
+        wire_info.header.p_next = 0;
+
+        let reply_bytes = if let Some(mut wire_dedicated) = dedicated_opt {
+            wire_dedicated.header.p_next = 0;
+            wire_info.header.p_next = &wire_dedicated as *const MagmaDedicatedCreateInfo as u64;
+            let cmd = DeviceCreateBuffer {
+                header: MagmaCommandHeader::with_flags(
+                    MAGMA_OPCODE_DEVICE_CREATE_BUFFER,
+                    MAGMA_COMMAND_FLAG_GENERATE_REPLY,
+                    std::mem::size_of::<DeviceCreateBuffer>() as u32,
+                ),
+                device: self.object_id,
+                _pad0: 0,
+                info: wire_info,
+                buffer_out: object_id,
+                _padding: 0,
+            };
+            let mut encoder = Encoder::new(Vec::with_capacity(
+                std::mem::size_of::<DeviceCreateBuffer>()
+                    + std::mem::size_of::<MagmaDedicatedCreateInfo>(),
+            ));
+            encoder.encode_device_create_buffer(&cmd)?;
+            let _ = &wire_dedicated;
+            let buf = encoder.into_inner();
+            self.call_cpu_cmd_raw(&buf)?
+        } else {
+            let cmd = DeviceCreateBuffer {
+                header: MagmaCommandHeader::with_flags(
+                    MAGMA_OPCODE_DEVICE_CREATE_BUFFER,
+                    MAGMA_COMMAND_FLAG_GENERATE_REPLY,
+                    std::mem::size_of::<DeviceCreateBuffer>() as u32,
+                ),
+                device: self.object_id,
+                _pad0: 0,
+                info: wire_info,
+                buffer_out: object_id,
+                _padding: 0,
+            };
+            let mut buf = [0u8; std::mem::size_of::<DeviceCreateBuffer>()];
+            let mut encoder = Encoder::from_slice(&mut buf);
+            encoder.encode_device_create_buffer(&cmd)?;
+            let written = encoder.bytes_written();
+            self.call_cpu_cmd_raw(&buf[..written])?
         };
-        let mut buf = [0u8; std::mem::size_of::<DeviceCreateBuffer>()];
-        let mut encoder = Encoder::from_slice(&mut buf);
-        encoder.encode_device_create_buffer(&cmd)?;
-        let written = encoder.bytes_written();
-        let resp = self.call_cpu_cmd_encoded::<DeviceCreateBuffer>(&buf[..written])?;
+
+        let mut reader = Reader::new(&reply_bytes);
+        let msg = decode(&mut reader).ok_or(Error::InternalError)?;
+        let resp = DeviceCreateBuffer::try_from_protocol(msg).ok_or(Error::InternalError)?;
         Error::from_status(resp.status)?;
+        let mut next = resp.header.p_next;
+        while next != 0 {
+            match decode_extensible_struct(&mut reader).ok_or(Error::InternalError)? {
+                MagmaExtensibleStruct::DedicatedLayoutInfo(layout) => {
+                    next = layout.header.p_next;
+                    buffer_size = layout.size.try_into()?;
+                    map_info = layout.cache_mode.map_info();
+                    if let Some(out_ptr) = layout_out_ptr {
+                        // SAFETY: Caller chained a writable `MagmaDedicatedLayoutInfo` for reply output.
+                        let out = unsafe { &mut *out_ptr };
+                        let saved_header = out.header;
+                        *out = layout;
+                        out.header = saved_header;
+                    }
+                }
+                _ => return Err(Error::InternalError),
+            }
+        }
 
         Ok(Arc::new_cyclic(|weak| VirtioGpuBuffer {
             device: self,
@@ -332,7 +406,7 @@ impl<T: VirtioGpuTransport> GenericDevice for VirtioGpu<T> {
             bo_handle: AtomicU32::new(0),
             _res_handle: AtomicU32::new(0),
             blob_lock: Mutex::new(()),
-            size: create_info.size as usize,
+            size: buffer_size,
             map_info,
             used_rings: Mutex::new(RingDeps::new()),
             weak_self: weak.clone(),
