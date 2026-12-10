@@ -293,14 +293,7 @@ members = [
 
 [[extensible_structs]]
 name = 'MagmaVirtioSeqnoInfo'
-extends = [
-    'MagmaQueueSubmit',
-    'MagmaBufferRelease',
-    'MagmaSemaphoreRelease',
-    'MagmaSemaphoreReset',
-    'MagmaSemaphoreSignal',
-    'MagmaSemaphoreTimelineSignal',
-]
+extends_command_header = true
 rust_member_name = 'virtio_seqno_info'
 aspects = [ "virtio", "rust_api" ]
 stype = { name = "VirtioSeqnoInfo", value = 0x00010005 }
