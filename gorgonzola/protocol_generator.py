@@ -119,12 +119,35 @@ pub unsafe trait {api}TaggedStructure {{
 """
 
 COMMAND_HEADER = """\
+pub const {api_upper}_COMMAND_FLAG_GENERATE_REPLY: u16 = 1 << 0;
+
 #[repr(C, align(8))]
 #[derive(Debug, Default, Copy, Clone, FromBytes, IntoBytes, Immutable)]
 pub struct {api}CommandHeader {{
-    pub opcode: u32,
+    pub opcode: u16,
+    pub flags: u16,
     pub size: u32,
     pub p_next: u64,
+}}
+
+impl {api}CommandHeader {{
+    pub const fn new(opcode: u16, size: u32) -> Self {{
+        Self {{
+            opcode,
+            flags: 0,
+            size,
+            p_next: 0,
+        }}
+    }}
+
+    pub const fn with_flags(opcode: u16, flags: u16, size: u32) -> Self {{
+        Self {{
+            opcode,
+            flags,
+            size,
+            p_next: 0,
+        }}
+    }}
 }}
 """
 
@@ -208,13 +231,12 @@ class ProtocolGenerator(BaseGenerator):
         for cmd in self.api_data.commands_for_aspect(self.ASPECT_MASK):
             assert cmd.req_struct is not None
             cmd_snake = to_snake_case(cmd.req_struct.name).upper()
-            req_opcodes.append(f'pub const {api_upper}_OPCODE_{cmd_snake}: u32 = {cmd.opcode};')
+            req_opcodes.append(f'pub const {api_upper}_OPCODE_{cmd_snake}: u16 = {cmd.opcode};')
             if cmd.response:
-                val = 0x80000000 | int(cmd.opcode)
-                hex_str = f'{val:08x}'
-                resp_opcode = f'0x{hex_str[:4]}_{hex_str[4:]}'
+                val = 0x8000 | int(cmd.opcode)
+                resp_opcode = f'0x{val:04x}'
                 resp_opcodes.append(
-                    f'pub const {api_upper}_OPCODE_RESP_{cmd_snake}: u32 = {resp_opcode};'
+                    f'pub const {api_upper}_OPCODE_RESP_{cmd_snake}: u16 = {resp_opcode};'
                 )
         if req_opcodes:
             w = self.code_writer
@@ -503,6 +525,7 @@ class ProtocolGenerator(BaseGenerator):
         if not self.req_variants:
             return
         api = self.api_name.pascal
+        api_upper = api.upper()
         w = self.code_writer
         w.write_line()
         w.write_line('#[allow(clippy::large_enum_variant)]')
@@ -527,6 +550,13 @@ class ProtocolGenerator(BaseGenerator):
                         w.write_match_arm(f'{api}Protocol::{name}(cmd)', '&cmd.header')
                 w.write_line('}')
             w.write_line('}')
+            w.write_line()
+            w.write_fn('wants_reply', ['&self'], ret='bool')
+            with w.indent():
+                w.write_line(
+                    f'(self.header().flags & {api_upper}_COMMAND_FLAG_GENERATE_REPLY) != 0'
+                )
+            w.write_line('}')
         w.write_line('}')
 
     def _emit_internal(self) -> None:
@@ -542,12 +572,16 @@ class ProtocolGenerator(BaseGenerator):
         self._emit_extensible_enum()
 
         if any(self.api_data.commands_for_aspect(self.ASPECT_MASK)):
+            api = self.api_name.pascal
+            api_upper = api.upper()
             w.write_line()
-            w.write_raw(COMMAND_HEADER.format(api=self.api_name.pascal).rstrip('\n'))
+            w.write_raw(
+                COMMAND_HEADER.format(api=api, api_upper=api_upper).rstrip('\n')
+            )
             if self._extensible_preamble_emitted:
                 w.write_line()
                 w.write_raw(
-                    EXTENSIBLE_COMMAND_TRAIT.format(api=self.api_name.pascal).rstrip('\n')
+                    EXTENSIBLE_COMMAND_TRAIT.format(api=api).rstrip('\n')
                 )
             self.dispatch_all_commands()
             self._emit_protocol_enum()

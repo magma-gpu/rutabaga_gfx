@@ -544,6 +544,10 @@ class ApiGenerator:
 
             opcode_val = 0
             if aspect_mask & ApiAspectMask.WIRE:
+                if next_opcode >= 0x8000:
+                    raise ValueError(
+                        f"Command '{name}' opcode {next_opcode} exceeds 15-bit request limit."
+                    )
                 opcode_val = next_opcode
                 next_opcode += 1
 
