@@ -7,6 +7,7 @@ use zerocopy::TryFromBytes;
 
 use crate::magma::defines::MagmaAddressSpaceProperties;
 use crate::magma::defines::MagmaBufferFlag;
+use crate::magma::defines::MagmaBufferProperties;
 use crate::magma::defines::MagmaCacheMode;
 use crate::magma::defines::MagmaCreateBufferInfo;
 use crate::magma::defines::MagmaCreateQueueInfo;
@@ -15,6 +16,7 @@ use crate::magma::defines::MagmaDeviceType;
 use crate::magma::defines::MagmaEnumeratePhysicalDevicesInfo;
 use crate::magma::defines::MagmaHeap;
 use crate::magma::defines::MagmaHeapBudget;
+use crate::magma::defines::MagmaImageUsageFlags;
 use crate::magma::defines::MagmaImportBufferInfo;
 use crate::magma::defines::MagmaPhysicalDeviceFlags;
 use crate::magma::defines::MagmaPhysicalDeviceInfo;
@@ -174,7 +176,19 @@ impl PhysicalDevice {
 
 impl Device {
     fn validate_buffer_info(&self, info: &MagmaCreateBufferInfo) -> Result<MagmaCreateBufferInfo> {
-        if info.size == 0 {
+        if let Some(image) = info.image_create_info() {
+            if image.width == 0
+                || image.height == 0
+                || image.layers == 0
+                || image.drm_format == 0
+                || (image.usage.bits() & !MagmaImageUsageFlags::all().bits()) != 0
+            {
+                return Err(Error::InvalidArgs);
+            }
+            if !self.flags.contains(MagmaPhysicalDeviceFlags::ImageAlloc) {
+                return Err(Error::Unimplemented);
+            }
+        } else if info.size == 0 {
             return Err(Error::InvalidArgs);
         }
         let raw_cache = info.cache_mode.bits();
@@ -231,6 +245,12 @@ impl Device {
         Ok(normalized)
     }
 
+    pub fn supports_cache_mode(&self, mode: MagmaCacheMode) -> bool {
+        self.mem_heaps
+            .iter()
+            .any(|h| h.is_cpu_visible() && h.supported_cache_modes.contains(mode))
+    }
+
     pub fn get_memory_budget(&self, heap_idx: u32) -> Result<MagmaHeapBudget> {
         self.device.get_memory_budget(heap_idx)
     }
@@ -255,13 +275,18 @@ impl Device {
     pub fn create_buffer(&self, create_info: &MagmaCreateBufferInfo) -> Result<Buffer> {
         let normalized = self.validate_buffer_info(create_info)?;
         let buffer = self.device.clone().create_buffer(&normalized)?;
-        Ok(Buffer::new(buffer))
+        Ok(Buffer::new(
+            buffer,
+            MagmaBufferProperties::new(normalized.size, normalized.cache_mode),
+        ))
     }
 
     pub fn import(&self, mut info: MagmaImportBufferInfo) -> Result<Buffer> {
         info.create_info = self.validate_buffer_info(&info.create_info)?;
+        let default_properties =
+            MagmaBufferProperties::new(info.create_info.size, info.create_info.cache_mode);
         let buffer = self.device.clone().import(info)?;
-        Ok(Buffer::new(buffer))
+        Ok(Buffer::new(buffer, default_properties))
     }
 
     pub fn create_semaphore(&self, info: &MagmaCreateSemaphoreInfo) -> Result<Semaphore> {
