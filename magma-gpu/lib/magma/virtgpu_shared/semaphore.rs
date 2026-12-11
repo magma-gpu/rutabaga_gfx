@@ -418,11 +418,10 @@ impl<T: VirtioGpuTransport> VirtioGpuSemaphore<T> {
             return Err(Error::Unimplemented);
         }
         let req = VirtioCreateFence {
-            header: MagmaCommandHeader {
-                opcode: MAGMA_OPCODE_VIRTIO_CREATE_FENCE,
-                size: std::mem::size_of::<VirtioCreateFence>() as u32,
-                p_next: 0,
-            },
+            header: MagmaCommandHeader::new(
+                MAGMA_OPCODE_VIRTIO_CREATE_FENCE,
+                std::mem::size_of::<VirtioCreateFence>() as u32,
+            ),
             ring_idx: sync.ring_idx,
             guest_sync_id: self.object_id,
             wait_seqno: sync.seqno,
@@ -467,11 +466,10 @@ impl<T: VirtioGpuTransport> GenericSemaphore for VirtioGpuSemaphore<T> {
     fn signal(&self) -> Result<()> {
         let prior_rings = self.tracker.used_rings();
         let req = SemaphoreSignal {
-            header: MagmaCommandHeader {
-                opcode: MAGMA_OPCODE_SEMAPHORE_SIGNAL,
-                size: std::mem::size_of::<SemaphoreSignal>() as u32,
-                p_next: 0,
-            },
+            header: MagmaCommandHeader::new(
+                MAGMA_OPCODE_SEMAPHORE_SIGNAL,
+                std::mem::size_of::<SemaphoreSignal>() as u32,
+            ),
             semaphore: self.object_id,
             _padding: 0,
         };
@@ -491,11 +489,10 @@ impl<T: VirtioGpuTransport> GenericSemaphore for VirtioGpuSemaphore<T> {
         let reset_info = self.tracker.reset()?;
         if reset_info.needs_host_reset {
             let req = SemaphoreReset {
-                header: MagmaCommandHeader {
-                    opcode: MAGMA_OPCODE_SEMAPHORE_RESET,
-                    size: std::mem::size_of::<SemaphoreReset>() as u32,
-                    p_next: 0,
-                },
+                header: MagmaCommandHeader::new(
+                    MAGMA_OPCODE_SEMAPHORE_RESET,
+                    std::mem::size_of::<SemaphoreReset>() as u32,
+                ),
                 semaphore: self.object_id,
                 _padding: 0,
             };
@@ -737,11 +734,10 @@ impl<T: VirtioGpuTransport> GenericSemaphore for VirtioGpuSemaphore<T> {
     fn timeline_signal(&self, point: u64) -> Result<()> {
         let prior_rings = self.tracker.used_rings();
         let req = SemaphoreTimelineSignal {
-            header: MagmaCommandHeader {
-                opcode: MAGMA_OPCODE_SEMAPHORE_TIMELINE_SIGNAL,
-                size: std::mem::size_of::<SemaphoreTimelineSignal>() as u32,
-                p_next: 0,
-            },
+            header: MagmaCommandHeader::new(
+                MAGMA_OPCODE_SEMAPHORE_TIMELINE_SIGNAL,
+                std::mem::size_of::<SemaphoreTimelineSignal>() as u32,
+            ),
             semaphore: self.object_id,
             _pad0: 0,
             point,
@@ -838,11 +834,10 @@ impl<T: VirtioGpuTransport> Drop for VirtioGpuSemaphore<T> {
                 .syncobj_destroy(self.guest_syncobj_handle);
         }
         let req = SemaphoreRelease {
-            header: MagmaCommandHeader {
-                opcode: MAGMA_OPCODE_SEMAPHORE_RELEASE,
-                size: std::mem::size_of::<SemaphoreRelease>() as u32,
-                p_next: 0,
-            },
+            header: MagmaCommandHeader::new(
+                MAGMA_OPCODE_SEMAPHORE_RELEASE,
+                std::mem::size_of::<SemaphoreRelease>() as u32,
+            ),
             semaphore: self.object_id,
             _padding: 0,
         };

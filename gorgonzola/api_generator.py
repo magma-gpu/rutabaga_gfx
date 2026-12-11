@@ -12,6 +12,7 @@ from gorgonzola.common import (
     ApiAspectMask,
     ApiData,
     ApiInfo,
+    BaseRustTypeInfo,
     CodecConfig,
     CopyrightInfo,
     Direction,
@@ -30,6 +31,7 @@ from gorgonzola.common import (
     GorgonzolaTypeInstance,
     HandleConversion,
     OutputType,
+    ResponseMode,
     RUST_TYPE_INFO_MAP,
 )
 from gorgonzola.decode_generator import DecodeGenerator
@@ -158,6 +160,7 @@ class Struct(T.TypedDict, total=False):
 class ExtensibleStruct(Struct, total=False):
     stype: Stype
     extends: T.Union[str, T.List[str]]
+    extends_responses: T.Union[str, T.List[str]]
     rust_member_name: str
 
 
@@ -170,6 +173,11 @@ class CommandInput(MemberSpec, total=False):
     direction: str
 
 
+class ResponseSpec(T.TypedDict, total=False):
+    mode: str
+    return_field: str
+
+
 class Command(T.TypedDict, total=False):
     name: str
     target: str
@@ -177,7 +185,7 @@ class Command(T.TypedDict, total=False):
     output: str
     aspects: T.List[str]
     destructor: bool
-    response: bool
+    response: T.Union[str, ResponseSpec]
     manual: bool
 
 
@@ -204,6 +212,7 @@ class ApiGenerator:
         self.api_info = ApiInfo()
         self.copyright_info = CopyrightInfo()
         self._raw_extends: T.List[T.Tuple[str, T.List[str]]] = []
+        self._raw_extends_responses: T.List[T.Tuple[str, T.List[str]]] = []
 
     def _parse_aspect_mask(
         self, item: T.Mapping[str, object], default: ApiAspectMask = ApiAspectMask.COMMON
@@ -509,6 +518,21 @@ class ApiGenerator:
             elif isinstance(extends_raw, list):
                 self._raw_extends.append((name, [str(target) for target in extends_raw]))
 
+            extends_responses_raw = s.get('extends_responses')
+            if isinstance(extends_responses_raw, str):
+                self._raw_extends_responses.append((name, [extends_responses_raw]))
+            elif isinstance(extends_responses_raw, list):
+                if not all(isinstance(target, str) for target in extends_responses_raw):
+                    raise ValueError(
+                        f"Extensible struct '{name}' has non-string entry in extends_responses."
+                    )
+                self._raw_extends_responses.append((name, list(extends_responses_raw)))
+            elif extends_responses_raw is not None:
+                raise ValueError(
+                    f"Extensible struct '{name}' has invalid extends_responses "
+                    f"'{extends_responses_raw!r}'; expected a string or list of strings."
+                )
+
     def _resolve_extends(self) -> None:
         for name, extends_names in self._raw_extends:
             struct_obj = self.common_api_data.extensible_structs[name]
@@ -522,6 +546,22 @@ class ApiGenerator:
                         f"Extensible struct '{name}' specifies extends='{target_name}', "
                         'which is neither a defined extensible struct nor a defined command.'
                     )
+
+        for name, response_targets in self._raw_extends_responses:
+            struct_obj = self.common_api_data.extensible_structs[name]
+            for cmd_name in response_targets:
+                cmd = self.common_api_data.commands.get(cmd_name)
+                if cmd is None:
+                    raise ValueError(
+                        f"Extensible struct '{name}' specifies extends_responses='{cmd_name}', "
+                        'which is not a defined command.'
+                    )
+                if not cmd.has_response:
+                    raise ValueError(
+                        f"Extensible struct '{name}' specifies extends_responses='{cmd_name}', "
+                        'but that command does not declare a wire response.'
+                    )
+                struct_obj.extends_responses.append(cmd)
 
     def _parse_commands_toml(self) -> None:
         commands_path = self.directory / 'commands.toml'
@@ -540,10 +580,16 @@ class ApiGenerator:
             ret = self.common_api_data.resolve_type_name(ret_name)
             target = command.get('target')
             is_destructor = command.get('destructor', False)
-            response = command.get('response', False)
+            response, response_return_field = self._parse_command_response(
+                name, command.get('response'), aspect_mask, ret
+            )
 
             opcode_val = 0
             if aspect_mask & ApiAspectMask.WIRE:
+                if next_opcode >= 0x8000:
+                    raise ValueError(
+                        f"Command '{name}' opcode {next_opcode} exceeds 15-bit request limit."
+                    )
                 opcode_val = next_opcode
                 next_opcode += 1
 
@@ -556,10 +602,83 @@ class ApiGenerator:
                     target=target,
                     is_destructor=is_destructor,
                     response=response,
+                    response_return_field=response_return_field,
                     manual=manual,
                 ),
                 aspect_mask,
             )
+
+    def _parse_command_response(
+        self,
+        name: str,
+        response_raw: object,
+        aspect_mask: ApiAspectMask,
+        ret: GorgonzolaTypeInstance,
+    ) -> T.Tuple[ResponseMode, T.Optional[str]]:
+        response_return_field: T.Optional[str] = None
+        if response_raw is None:
+            response = ResponseMode.NONE
+        elif isinstance(response_raw, str):
+            try:
+                response = ResponseMode(response_raw)
+            except ValueError as err:
+                raise ValueError(
+                    f"Command '{name}' has invalid response mode '{response_raw}'; "
+                    "expected 'none', 'optional', or 'required'."
+                ) from err
+        elif isinstance(response_raw, dict):
+            unknown_keys = set(response_raw.keys()) - {'mode', 'return_field'}
+            if unknown_keys:
+                raise ValueError(
+                    f"Command '{name}' response table has unknown keys: {sorted(unknown_keys)}."
+                )
+            mode_raw = response_raw.get('mode')
+            if not isinstance(mode_raw, str):
+                raise ValueError(
+                    f"Command '{name}' response table must specify string 'mode' "
+                    "('none', 'optional', or 'required')."
+                )
+            try:
+                response = ResponseMode(mode_raw)
+            except ValueError as err:
+                raise ValueError(
+                    f"Command '{name}' has invalid response mode '{mode_raw}'; "
+                    "expected 'none', 'optional', or 'required'."
+                ) from err
+            return_field_raw = response_raw.get('return_field')
+            if return_field_raw is not None:
+                if not isinstance(return_field_raw, str) or not return_field_raw.isidentifier():
+                    raise ValueError(
+                        f"Command '{name}' has invalid response return_field "
+                        f"'{return_field_raw!r}'; expected a valid identifier."
+                    )
+                if return_field_raw == 'header':
+                    raise ValueError(
+                        f"Command '{name}' response return_field cannot be reserved name 'header'."
+                    )
+                response_return_field = return_field_raw
+        else:
+            raise ValueError(
+                f"Command '{name}' has invalid response '{response_raw!r}'; "
+                "expected 'none', 'optional', 'required', or a response table."
+            )
+
+        if response != ResponseMode.NONE and not (aspect_mask & ApiAspectMask.WIRE):
+            raise ValueError(
+                f"Command '{name}' sets response='{response.value}' without wire aspect."
+            )
+        if response_return_field is not None:
+            if response == ResponseMode.NONE:
+                raise ValueError(
+                    f"Command '{name}' sets response return_field='{response_return_field}' "
+                    "with response mode 'none'."
+                )
+            if isinstance(ret, BaseRustTypeInfo) and ret.name == 'void':
+                raise ValueError(
+                    f"Command '{name}' sets response return_field='{response_return_field}' "
+                    'but has void output.'
+                )
+        return response, response_return_field
 
     def _parse_fields(self, fields_data: T.List[CommandInput]) -> T.List[GorgonzolaStructMember]:
         fields = []

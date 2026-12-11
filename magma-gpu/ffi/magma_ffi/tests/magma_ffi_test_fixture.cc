@@ -347,6 +347,12 @@ void MagmaFfiTest::SetUp() {
     ASSERT_EQ(magma_device_create_address_space(device_, &address_space_), MAGMA_STATUS_SUCCESS);
     ASSERT_NE(address_space_, nullptr);
 
+    struct magma_address_space_properties live_as_props = {};
+    ASSERT_EQ(magma_address_space_get_properties(address_space_, &live_as_props),
+              MAGMA_STATUS_SUCCESS);
+    ASSERT_GT(live_as_props.va_size, 0u);
+    as_props_ = live_as_props;
+
     struct magma_create_queue_info queue_info = {};
     queue_info.queue_family_idx = primary_queue_family_;
     queue_info.priority = MAGMA_QUEUE_PRIORITY_MEDIUM;

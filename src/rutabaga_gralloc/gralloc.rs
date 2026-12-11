@@ -14,6 +14,9 @@ use magma_gpu::util::Error as MagmaGpuError;
 use magma_gpu::util::Handle as MagmaGpuHandle;
 use magma_gpu::util::MappedRegion;
 
+use crate::handle::RutabagaHandle;
+#[cfg(target_os = "android")]
+use crate::rutabaga_gralloc::ahb::AhbGralloc;
 use crate::rutabaga_gralloc::formats::*;
 #[cfg(feature = "gbm")]
 use crate::rutabaga_gralloc::gbm::GbmDevice;
@@ -27,6 +30,7 @@ use crate::rutabaga_utils::VulkanInfo;
 const RUTABAGA_GRALLOC_BACKEND_SYSTEM: u32 = 1 << 0;
 const RUTABAGA_GRALLOC_BACKEND_GBM: u32 = 1 << 1;
 const RUTABAGA_GRALLOC_BACKEND_VULKANO: u32 = 1 << 2;
+const RUTABAGA_GRALLOC_BACKEND_AHB: u32 = 1 << 3;
 
 /// Usage flags for constructing rutabaga gralloc backend
 #[derive(Copy, Clone, Eq, PartialEq, Default)]
@@ -39,7 +43,8 @@ impl RutabagaGrallocBackendFlags {
         RutabagaGrallocBackendFlags(
             RUTABAGA_GRALLOC_BACKEND_SYSTEM
                 | RUTABAGA_GRALLOC_BACKEND_GBM
-                | RUTABAGA_GRALLOC_BACKEND_VULKANO,
+                | RUTABAGA_GRALLOC_BACKEND_VULKANO
+                | RUTABAGA_GRALLOC_BACKEND_AHB,
         )
     }
 
@@ -58,6 +63,10 @@ impl RutabagaGrallocBackendFlags {
 
     pub fn uses_vulkano(&self) -> bool {
         self.0 & RUTABAGA_GRALLOC_BACKEND_VULKANO != 0
+    }
+
+    pub fn uses_ahb(&self) -> bool {
+        self.0 & RUTABAGA_GRALLOC_BACKEND_AHB != 0
     }
 }
 
@@ -141,6 +150,26 @@ impl RutabagaGrallocFlags {
         }
     }
 
+    /// Sets the texturing flag's presence.
+    #[inline(always)]
+    pub fn use_texturing(self, e: bool) -> RutabagaGrallocFlags {
+        if e {
+            RutabagaGrallocFlags(self.0 | RUTABAGA_GRALLOC_USE_TEXTURING)
+        } else {
+            RutabagaGrallocFlags(self.0 & !RUTABAGA_GRALLOC_USE_TEXTURING)
+        }
+    }
+
+    /// Sets the protected flag's presence.
+    #[inline(always)]
+    pub fn use_protected(self, e: bool) -> RutabagaGrallocFlags {
+        if e {
+            RutabagaGrallocFlags(self.0 | RUTABAGA_GRALLOC_USE_PROTECTED)
+        } else {
+            RutabagaGrallocFlags(self.0 & !RUTABAGA_GRALLOC_USE_PROTECTED)
+        }
+    }
+
     /// Sets the SW read flag's presence.
     #[inline(always)]
     pub fn use_sw_read(self, e: bool) -> RutabagaGrallocFlags {
@@ -197,7 +226,7 @@ impl RutabagaGrallocFlags {
 }
 
 /// Information required to allocate a swapchain image.
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Default, Eq, PartialEq)]
 pub struct ImageAllocationInfo {
     pub width: u32,
     pub height: u32,
@@ -240,9 +269,20 @@ pub trait Gralloc: Send {
         info: ImageAllocationInfo,
     ) -> RutabagaResult<ImageMemoryRequirements>;
 
-    /// Implementations must allocate memory given the requirements and return a MagmaGpuHandle
+    /// Implementations must allocate memory given the requirements and return a RutabagaHandle
     /// upon success.
-    fn allocate_memory(&mut self, reqs: ImageMemoryRequirements) -> RutabagaResult<MagmaGpuHandle>;
+    fn allocate_memory(&mut self, reqs: ImageMemoryRequirements) -> RutabagaResult<RutabagaHandle>;
+
+    /// Allocates an image directly and returns both its memory requirements and backing handle.
+    fn allocate_image(
+        &mut self,
+        info: ImageAllocationInfo,
+    ) -> RutabagaResult<(ImageMemoryRequirements, RutabagaHandle)> {
+        let mut reqs = self.get_image_memory_requirements(info)?;
+        reqs.size = round_up_to_page_size(reqs.size)?;
+        let handle = self.allocate_memory(reqs)?;
+        Ok((reqs, handle))
+    }
 
     /// Implementations must import the given `handle` and return a mapping, suitable for use with
     /// KVM and other hypervisors.  This is optional and only works with the Vulkano backend.
@@ -259,6 +299,8 @@ pub trait Gralloc: Send {
 /// Enumeration of possible allocation backends.
 #[derive(Copy, Clone, Eq, PartialEq, PartialOrd, Ord)]
 pub enum GrallocBackend {
+    #[allow(dead_code)]
+    Ahb,
     #[allow(dead_code)]
     Vulkano,
     #[allow(dead_code)]
@@ -303,6 +345,13 @@ impl RutabagaGralloc {
                 Err(e) => {
                     error!("failed to init Vulkano gralloc: {:?}", e);
                 }
+            }
+        }
+
+        #[cfg(target_os = "android")]
+        if flags.uses_ahb() {
+            if let Ok(ahb) = AhbGralloc::init() {
+                grallocs.insert(GrallocBackend::Ahb, ahb);
             }
         }
 
@@ -355,6 +404,13 @@ impl RutabagaGralloc {
             _backend = GrallocBackend::Vulkano;
         }
 
+        #[cfg(target_os = "android")]
+        {
+            if self.grallocs.contains_key(&GrallocBackend::Ahb) {
+                _backend = GrallocBackend::Ahb;
+            }
+        }
+
         _backend
     }
 
@@ -379,7 +435,7 @@ impl RutabagaGralloc {
     pub fn allocate_memory(
         &mut self,
         reqs: ImageMemoryRequirements,
-    ) -> RutabagaResult<MagmaGpuHandle> {
+    ) -> RutabagaResult<RutabagaHandle> {
         let backend = self.determine_optimal_backend(reqs.info);
 
         let gralloc = self
@@ -388,6 +444,23 @@ impl RutabagaGralloc {
             .ok_or(RutabagaError::InvalidGrallocBackend)?;
 
         gralloc.allocate_memory(reqs)
+    }
+
+    /// Allocates an image and returns both its layout requirements and handle.
+    pub fn allocate_image(
+        &mut self,
+        info: ImageAllocationInfo,
+    ) -> RutabagaResult<(ImageMemoryRequirements, RutabagaHandle)> {
+        let backend = self.determine_optimal_backend(info);
+
+        let gralloc = self
+            .grallocs
+            .get_mut(&backend)
+            .ok_or(RutabagaError::InvalidGrallocBackend)?;
+
+        let (mut reqs, handle) = gralloc.allocate_image(info)?;
+        reqs.size = round_up_to_page_size(reqs.size)?;
+        Ok((reqs, handle))
     }
 
     /// Imports the `handle` using the given `vulkan_info`.  Returns a mapping using Vulkano upon
@@ -505,7 +578,7 @@ mod tests {
             return;
         }
 
-        let handle = gralloc.allocate_memory(reqs).unwrap();
+        let handle: MagmaGpuHandle = gralloc.allocate_memory(reqs).unwrap().try_into().unwrap();
         let vulkan_info = reqs.vulkan_info.take().unwrap();
 
         let mapping = gralloc

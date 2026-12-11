@@ -922,42 +922,36 @@ impl Rutabaga {
 
         let component_type = calculate_component(resource.component_mask)?;
         if component_type.is_internal() {
-            let handle_opt = resource.handle.take();
-            match handle_opt {
+            match resource.handle.as_deref() {
                 Some(handle) => {
-                    if let Some(mesa_handle) = handle.as_mesa_handle() {
-                        if component_type == RutabagaComponentType::CrossDomain
-                            && mesa_handle.handle_type != MAGMA_GPU_HANDLE_TYPE_MEM_SHM
-                            && mesa_handle.handle_type != MAGMA_GPU_HANDLE_TYPE_MEM_DMABUF
-                        {
-                            return Err(MagmaGpuError::WithContext(
-                                "expected a shared memory or dmabuf handle",
-                            )
-                            .into());
-                        }
-                        let clone = mesa_handle.try_clone()?;
-                        let resource_size: usize = resource
-                            .size
-                            .try_into()
-                            .map_err(MagmaGpuError::TryFromIntError)?;
-                        let map_info = resource
-                            .map_info
-                            .ok_or(MagmaGpuError::WithContext("no map info available"))?;
-
-                        // Creating the mapping closes the cloned descriptor.
-                        let mapping = MemoryMapping::from_safe_descriptor(
-                            clone.os_handle,
-                            resource_size,
-                            map_info,
-                        )?;
-                        let raw_mapping = mapping.as_raw_mapping();
-                        resource.handle = Some(handle);
-                        resource.mapping = Some(Arc::new(mapping));
-
-                        return Ok(raw_mapping);
-                    } else {
-                        return Err(MagmaGpuError::WithContext("mesa handle is expected").into());
+                    let mesa_handle = handle.try_clone_magma_handle()?;
+                    if component_type == RutabagaComponentType::CrossDomain
+                        && mesa_handle.handle_type != MAGMA_GPU_HANDLE_TYPE_MEM_SHM
+                        && mesa_handle.handle_type != MAGMA_GPU_HANDLE_TYPE_MEM_DMABUF
+                    {
+                        return Err(MagmaGpuError::WithContext(
+                            "expected a shared memory or dmabuf handle",
+                        )
+                        .into());
                     }
+                    let resource_size: usize = resource
+                        .size
+                        .try_into()
+                        .map_err(MagmaGpuError::TryFromIntError)?;
+                    let map_info = resource
+                        .map_info
+                        .ok_or(MagmaGpuError::WithContext("no map info available"))?;
+
+                    // Creating the mapping closes the cloned descriptor.
+                    let mapping = MemoryMapping::from_safe_descriptor(
+                        mesa_handle.os_handle,
+                        resource_size,
+                        map_info,
+                    )?;
+                    let raw_mapping = mapping.as_raw_mapping();
+                    resource.mapping = Some(Arc::new(mapping));
+
+                    return Ok(raw_mapping);
                 }
                 None => return Err(MagmaGpuError::WithContext("expected a handle to map").into()),
             }

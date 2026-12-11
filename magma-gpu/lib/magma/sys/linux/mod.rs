@@ -4,6 +4,7 @@
 mod amdgpu;
 mod bindings;
 mod common;
+pub mod dma_heap;
 mod drm;
 mod kgsl;
 mod macros;
@@ -18,6 +19,7 @@ pub use common::LinuxDescriptor;
 pub use common::LinuxDeviceNode;
 pub use common::PlatformDevice;
 pub use common::PlatformPhysicalDevice;
+pub use dma_heap::DmaHeap;
 pub use drm::*;
 pub use kgsl::KgslPhysicalDevice;
 pub use panthor::PanthorPhysicalDevice;

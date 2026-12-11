@@ -9,17 +9,19 @@ use std::sync::Weak;
 
 use crate::util::Handle as MagmaGpuHandle;
 use crate::util::MappedRegion;
-use zerocopy::IntoBytes;
 
+use crate::magma::defines::MagmaAddressSpaceProperties;
 use crate::magma::defines::MagmaMappedMemoryRange;
 use crate::magma::encoder::Encoder;
 use crate::magma::error::Error;
 use crate::magma::error::Result;
+use crate::magma::protocol::AddressSpaceGetProperties;
 use crate::magma::protocol::AddressSpaceMapBuffer;
 use crate::magma::protocol::AddressSpaceUnmapBuffer;
 use crate::magma::protocol::BufferRelease;
 use crate::magma::protocol::MagmaCommandHeader;
 use crate::magma::protocol::MagmaGpuMapFlags;
+use crate::magma::protocol::MAGMA_OPCODE_ADDRESS_SPACE_GET_PROPERTIES;
 use crate::magma::protocol::MAGMA_OPCODE_ADDRESS_SPACE_MAP_BUFFER;
 use crate::magma::protocol::MAGMA_OPCODE_ADDRESS_SPACE_UNMAP_BUFFER;
 use crate::magma::protocol::MAGMA_OPCODE_BUFFER_RELEASE;
@@ -30,6 +32,7 @@ use crate::magma::traits::BackendBuffer;
 use crate::magma::traits::GenericAddressSpace;
 use crate::magma::traits::GenericBuffer;
 use crate::magma::virtgpu_shared::device::VirtioGpu;
+use crate::magma::virtgpu_shared::effective_page_size;
 use crate::magma::virtgpu_shared::VirtioGpuTransport;
 
 pub struct VirtioGpuAddressSpace<T: VirtioGpuTransport> {
@@ -54,6 +57,24 @@ impl<T: VirtioGpuTransport> GenericAddressSpace for VirtioGpuAddressSpace<T> {
         Some(self.object_id)
     }
 
+    fn get_properties(&self) -> Result<Option<MagmaAddressSpaceProperties>> {
+        let req = AddressSpaceGetProperties {
+            header: MagmaCommandHeader::new(
+                MAGMA_OPCODE_ADDRESS_SPACE_GET_PROPERTIES,
+                std::mem::size_of::<AddressSpaceGetProperties>() as u32,
+            ),
+            address_space: self.object_id,
+            _padding: 0,
+        };
+        let resp = self.device.call_cpu_cmd(req)?;
+        Error::from_status(resp.status)?;
+        let mut props = resp.properties;
+        props.mem_alignment = props
+            .mem_alignment
+            .max(effective_page_size(&self.device.caps)?);
+        Ok(Some(props))
+    }
+
     fn map_buffer_gpu(
         &self,
         buffer: &Arc<dyn BackendBuffer>,
@@ -64,11 +85,10 @@ impl<T: VirtioGpuTransport> GenericAddressSpace for VirtioGpuAddressSpace<T> {
     ) -> Result<()> {
         let buffer_id = buffer.id().ok_or(Error::InvalidArgs)?;
         let req = AddressSpaceMapBuffer {
-            header: MagmaCommandHeader {
-                opcode: MAGMA_OPCODE_ADDRESS_SPACE_MAP_BUFFER,
-                size: std::mem::size_of::<AddressSpaceMapBuffer>() as u32,
-                p_next: 0,
-            },
+            header: MagmaCommandHeader::new(
+                MAGMA_OPCODE_ADDRESS_SPACE_MAP_BUFFER,
+                std::mem::size_of::<AddressSpaceMapBuffer>() as u32,
+            ),
             address_space: self.object_id,
             buffer: buffer_id,
             buffer_offset,
@@ -76,22 +96,21 @@ impl<T: VirtioGpuTransport> GenericAddressSpace for VirtioGpuAddressSpace<T> {
             size,
             flags,
         };
-        self.device.submit_encoded_cpu_cmd(req.as_bytes())
+        self.device.submit_async_cpu_cmd(&req)
     }
 
     fn unmap_buffer_gpu(&self, gpu_va: u64, size: u64) -> Result<()> {
         let req = AddressSpaceUnmapBuffer {
-            header: MagmaCommandHeader {
-                opcode: MAGMA_OPCODE_ADDRESS_SPACE_UNMAP_BUFFER,
-                size: std::mem::size_of::<AddressSpaceUnmapBuffer>() as u32,
-                p_next: 0,
-            },
+            header: MagmaCommandHeader::new(
+                MAGMA_OPCODE_ADDRESS_SPACE_UNMAP_BUFFER,
+                std::mem::size_of::<AddressSpaceUnmapBuffer>() as u32,
+            ),
             address_space: self.object_id,
             _pad0: 0,
             gpu_va,
             size,
         };
-        self.device.submit_encoded_cpu_cmd(req.as_bytes())
+        self.device.submit_async_cpu_cmd(&req)
     }
 }
 
@@ -177,11 +196,10 @@ impl<T: VirtioGpuTransport> Drop for VirtioGpuBuffer<T> {
             .map(|mut rings| std::mem::take(&mut *rings))
             .unwrap_or_default();
         let req = BufferRelease {
-            header: MagmaCommandHeader {
-                opcode: MAGMA_OPCODE_BUFFER_RELEASE,
-                size: std::mem::size_of::<BufferRelease>() as u32,
-                p_next: 0,
-            },
+            header: MagmaCommandHeader::new(
+                MAGMA_OPCODE_BUFFER_RELEASE,
+                std::mem::size_of::<BufferRelease>() as u32,
+            ),
             buffer: self.object_id,
             _padding: 0,
         };

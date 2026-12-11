@@ -8,6 +8,7 @@ use std::sync::Mutex;
 use crate::util::Handle as MagmaGpuHandle;
 use crate::util::MappedRegion;
 
+use crate::magma::defines::MagmaAddressSpaceProperties;
 use crate::magma::defines::MagmaMappedMemoryRange;
 use crate::magma::defines::MagmaMapping;
 use crate::magma::error::Error;
@@ -19,6 +20,7 @@ use crate::magma::traits::BackendBuffer;
 #[derive(Clone)]
 pub struct AddressSpace {
     address_space: Arc<dyn BackendAddressSpace>,
+    default_properties: Option<MagmaAddressSpaceProperties>,
 }
 
 #[derive(Clone)]
@@ -28,12 +30,25 @@ pub struct Buffer {
 }
 
 impl AddressSpace {
-    pub fn new(address_space: Arc<dyn BackendAddressSpace>) -> AddressSpace {
-        AddressSpace { address_space }
+    pub fn new(
+        address_space: Arc<dyn BackendAddressSpace>,
+        default_properties: Option<MagmaAddressSpaceProperties>,
+    ) -> AddressSpace {
+        AddressSpace {
+            address_space,
+            default_properties,
+        }
     }
 
     pub fn inner(&self) -> &Arc<dyn BackendAddressSpace> {
         &self.address_space
+    }
+
+    pub fn get_properties(&self) -> Result<MagmaAddressSpaceProperties> {
+        match self.address_space.get_properties()? {
+            Some(props) => Ok(props),
+            None => self.default_properties.ok_or(Error::InternalError),
+        }
     }
 
     pub fn map_buffer_gpu(

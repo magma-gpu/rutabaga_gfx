@@ -9,6 +9,7 @@ use magma_gpu::util::Handle as MagmaGpuHandle;
 use magma_gpu::util::SharedMemory;
 use magma_gpu::util::MAGMA_GPU_HANDLE_TYPE_MEM_SHM;
 
+use crate::handle::RutabagaHandle;
 use crate::rutabaga_gralloc::formats::canonical_image_requirements;
 use crate::rutabaga_gralloc::gralloc::Gralloc;
 use crate::rutabaga_gralloc::gralloc::ImageAllocationInfo;
@@ -48,11 +49,12 @@ impl Gralloc for SystemGralloc {
         Ok(reqs)
     }
 
-    fn allocate_memory(&mut self, reqs: ImageMemoryRequirements) -> RutabagaResult<MagmaGpuHandle> {
+    fn allocate_memory(&mut self, reqs: ImageMemoryRequirements) -> RutabagaResult<RutabagaHandle> {
         let shm = SharedMemory::new("rutabaga_gralloc", reqs.size)?;
         Ok(MagmaGpuHandle {
             os_handle: shm.into(),
             handle_type: MAGMA_GPU_HANDLE_TYPE_MEM_SHM,
-        })
+        }
+        .into())
     }
 }

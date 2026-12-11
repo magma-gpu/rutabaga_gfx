@@ -9,6 +9,7 @@ use magma_gpu::magma::decoder::decode;
 use magma_gpu::magma::protocol::*;
 use magma_gpu::magma::ring::MagmaRingBuffer;
 use magma_gpu::magma::ring::RingSeqno;
+use magma_gpu::magma::MagmaImportBufferInfo;
 use magma_gpu::magma::PhysicalDevice;
 use magma_gpu::util::AtomicMemorySentinel;
 use magma_gpu::util::Error as MagmaGpuError;
@@ -28,6 +29,7 @@ use crate::magma::thread::MagmaRingChannel;
 use crate::magma::thread::MagmaVirtioGpuThreadPool;
 use crate::resource::RutabagaResource;
 use crate::rutabaga_core::RutabagaContext;
+use crate::rutabaga_gralloc::RutabagaGralloc;
 use crate::rutabaga_utils::ResourceCreateBlob;
 use crate::rutabaga_utils::RutabagaComponentType;
 use crate::rutabaga_utils::RutabagaError;
@@ -54,6 +56,7 @@ impl MagmaVirtioGpuContext {
         context_name: Option<&str>,
         fence_handler: RutabagaFenceHandler,
         physical_devices: Vec<PhysicalDevice>,
+        gralloc: Option<Arc<Mutex<RutabagaGralloc>>>,
         pool: Arc<MagmaVirtioGpuThreadPool>,
         sync_thread: Arc<MagmaVirtioGpuSyncThread>,
     ) -> MagmaVirtioGpuContext {
@@ -63,6 +66,7 @@ impl MagmaVirtioGpuContext {
             fence_handler,
             device_state: Arc::new(MagmaDeviceState::new(
                 physical_devices,
+                gralloc,
                 Arc::downgrade(&pool),
             )),
             rings: Mutex::new(Map::new()),
@@ -111,18 +115,20 @@ impl RutabagaContext for MagmaVirtioGpuContext {
             None => {
                 self.drain_ring(0);
                 if resource_create_blob.blob_id != 0 {
-                    let buffer = self
-                        .device_state
-                        .buffers
-                        .get(&(resource_create_blob.blob_id as u32));
+                    let blob_id = resource_create_blob.blob_id as u32;
+                    let buffer = self.device_state.buffers.get(&blob_id);
                     if let Some(buffer) = buffer {
-                        let magma_handle = buffer
-                            .export()
-                            .map_err(|_| RutabagaError::InvalidResourceId)?;
-                        (
-                            Arc::new(RutabagaHandle::from(magma_handle)),
-                            buffer.get_map_info(),
-                        )
+                        let handle = if let Some(ext_handle) =
+                            self.device_state.external_handles.get(&blob_id)
+                        {
+                            Arc::new(ext_handle.try_clone()?)
+                        } else {
+                            let magma_handle = buffer
+                                .export()
+                                .map_err(|_| RutabagaError::InvalidResourceId)?;
+                            Arc::new(RutabagaHandle::from(magma_handle))
+                        };
+                        (handle, buffer.get_map_info())
                     } else {
                         return Err(RutabagaError::InvalidResourceId);
                     }
@@ -266,6 +272,43 @@ impl RutabagaContext for MagmaVirtioGpuContext {
                         .entry(ring_idx)
                         .or_default()
                         .push_back(handle);
+                }
+                MagmaProtocol::VirtioImportBuffer(import_cmd) => {
+                    self.drain_ring(0);
+                    let handle = {
+                        let resources = self.context_resources.lock().unwrap();
+                        let res = resources
+                            .get(&import_cmd.res_handle)
+                            .ok_or(RutabagaError::InvalidResourceId)?;
+                        res.handle.clone().ok_or(RutabagaError::InvalidResourceId)?
+                    };
+                    let dmabuf_handle = handle.try_clone_magma_handle()?;
+                    let dev = self
+                        .device_state
+                        .get_device()
+                        .ok_or(RutabagaError::InvalidResourceId)?;
+                    let create_info = MagmaCreateBufferInfo::new(
+                        import_cmd.size,
+                        0,
+                        0,
+                        import_cmd.cache_mode,
+                        MagmaBufferFlag::External,
+                        0,
+                    );
+                    let buffer = dev
+                        .import(MagmaImportBufferInfo {
+                            handle: dmabuf_handle,
+                            create_info,
+                        })
+                        .map_err(|_| RutabagaError::InvalidResourceId)?;
+                    self.device_state
+                        .buffers
+                        .insert(import_cmd.buffer_out, buffer);
+                    if matches!(handle.as_ref(), RutabagaHandle::AhbInfo(_)) {
+                        self.device_state
+                            .external_handles
+                            .insert(import_cmd.buffer_out, handle.try_clone()?);
+                    }
                 }
                 _ => return Err(RutabagaError::InvalidCommandBuffer),
             }

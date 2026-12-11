@@ -4,7 +4,6 @@
 #![allow(dead_code)]
 
 use std::mem::size_of;
-use std::os::fd::AsFd;
 use std::os::fd::BorrowedFd;
 use std::os::raw::c_void;
 use std::sync::atomic::AtomicU32;
@@ -14,12 +13,13 @@ use log::error;
 
 use crate::ioctl_readwrite;
 use crate::ioctl_write_ptr;
+use crate::magma::defines::MagmaCacheMode;
 use crate::magma::defines::MagmaSubmitInfo;
 use crate::magma::defines::MagmaSubmitPayload;
 use crate::magma::error::Error;
 use crate::magma::error::Result;
 use crate::magma::sys::linux::bindings::kgsl_bindings::*;
-use crate::util::round_up_to_page_size;
+use crate::util::page_size;
 use crate::util::AsRawDescriptor;
 use crate::util::FromRawDescriptor;
 use crate::util::Handle as MagmaGpuHandle;
@@ -27,35 +27,6 @@ use crate::util::OwnedDescriptor;
 use crate::util::MAGMA_GPU_HANDLE_TYPE_SIGNAL_SYNC_FD;
 
 const KGSL_IOC_TYPE: u32 = 0x09;
-
-// On Adreno platforms with GPU_VA64_SIZE == 256 GiB, a 256 GiB VBO consumes 100% of
-// the SVM VA pool and causes subsequent IOCTL_KGSL_GPUOBJ_IMPORT calls to fail with ENOMEM.
-// Cap the VBO ladder at 64 GiB so ample VA space remains available for dma-buf imports.
-pub const VBO_SIZE_LADDER: [u64; 3] = [
-    0x10_0000_0000, // 64 GiB
-    0x4_0000_0000,  // 16 GiB
-    0x1_0000_0000,  // 4 GiB
-];
-
-#[repr(C)]
-#[derive(Default, Copy, Clone)]
-pub struct dma_heap_allocation_data {
-    len: u64,
-    fd: u32,
-    fd_flags: u32,
-    heap_flags: u64,
-}
-
-#[repr(C)]
-#[derive(Default, Copy, Clone)]
-pub struct dma_buf_sync {
-    flags: u64,
-}
-
-const DMA_BUF_SYNC_READ: u64 = 1 << 0;
-const DMA_BUF_SYNC_WRITE: u64 = 1 << 1;
-const DMA_BUF_SYNC_START: u64 = 0 << 2;
-const DMA_BUF_SYNC_END: u64 = 1 << 2;
 
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -66,15 +37,6 @@ pub struct sync_merge_data {
     flags: u32,
     pad: u32,
 }
-
-ioctl_readwrite!(
-    dma_heap_ioctl_alloc,
-    b'H' as u32,
-    0x00,
-    dma_heap_allocation_data
-);
-
-ioctl_write_ptr!(dma_buf_ioctl_sync, b'b' as u32, 0x00, dma_buf_sync);
 
 ioctl_readwrite!(sync_ioc_merge, b'>' as u32, 3, sync_merge_data);
 
@@ -190,24 +152,6 @@ ioctl_readwrite!(
     kgsl_syncsource_signal_fence
 );
 
-pub fn dma_heap_alloc(size: u64) -> Result<OwnedDescriptor> {
-    let aligned_size = round_up_to_page_size(size.max(1))?;
-    let heap_file = std::fs::OpenOptions::new()
-        .read(true)
-        .open("/dev/dma_heap/system")?;
-    let mut data = dma_heap_allocation_data {
-        len: aligned_size,
-        fd: 0,
-        fd_flags: (libc::O_RDWR | libc::O_CLOEXEC) as u32,
-        heap_flags: 0,
-    };
-    // SAFETY: heap_file is a valid /dev/dma_heap/system fd and data is properly initialized.
-    unsafe {
-        dma_heap_ioctl_alloc(heap_file.as_fd(), &mut data)?;
-        Ok(OwnedDescriptor::from_raw_descriptor(data.fd as i32))
-    }
-}
-
 pub fn get_devinfo(fd: BorrowedFd<'_>) -> Result<kgsl_devinfo> {
     let mut info: kgsl_devinfo = Default::default();
     let mut getprop = kgsl_device_getproperty {
@@ -250,21 +194,49 @@ pub fn get_u64_prop(fd: BorrowedFd<'_>, prop_type: u32) -> Result<u64> {
     Ok(val)
 }
 
+pub fn is_memory_type_supported(fd: BorrowedFd<'_>, flags: u32) -> bool {
+    let mut req = kgsl_gpumem_alloc_id {
+        flags,
+        size: 0x1000,
+        ..Default::default()
+    };
+    // SAFETY: fd is valid and req is properly initialized.
+    if unsafe { kgsl_ioctl_gpumem_alloc_id(fd, &mut req).is_err() } {
+        return false;
+    }
+    // KGSL may silently strip unsupported flags (e.g. IOCOHERENT on GPUs that
+    // lack IO-coherence) instead of failing the ioctl; verify echoed flags.
+    let supported = (req.flags & flags) == flags;
+    let _ = gpumem_free_id(fd, req.id);
+    supported
+}
+
 pub fn gpuobj_import_dmabuf(
     fd: BorrowedFd<'_>,
     handle: &MagmaGpuHandle,
-    is_cached: bool,
+    cache_mode: MagmaCacheMode,
+    has_iocoherent: bool,
 ) -> Result<u32> {
     let mut import_dmabuf = kgsl_gpuobj_import_dma_buf {
         fd: handle.os_handle.as_raw_descriptor(),
     };
-    let preferred_flags = if is_cached {
-        ((KGSL_CACHEMODE_WRITEBACK as u64) << (KGSL_CACHEMODE_SHIFT as u64))
-            | (KGSL_MEMFLAGS_IOCOHERENT as u64)
-    } else {
-        (KGSL_CACHEMODE_WRITECOMBINE as u64) << (KGSL_CACHEMODE_SHIFT as u64)
-    };
-    for flags in [preferred_flags, KGSL_MEMFLAGS_IOCOHERENT as u64, 0u64] {
+    let wb = (KGSL_CACHEMODE_WRITEBACK as u64) << (KGSL_CACHEMODE_SHIFT as u64);
+    let wc = (KGSL_CACHEMODE_WRITECOMBINE as u64) << (KGSL_CACHEMODE_SHIFT as u64);
+    let iocoherent = KGSL_MEMFLAGS_IOCOHERENT as u64;
+
+    let attempts: &[u64] =
+        if cache_mode.contains(MagmaCacheMode::WriteBackCoherent) && has_iocoherent {
+            &[wb | iocoherent, iocoherent, 0]
+        } else if cache_mode.is_cached() {
+            &[wb, 0]
+        } else if cache_mode.intersects(MagmaCacheMode::WriteCombining | MagmaCacheMode::Uncached) {
+            &[wc, 0]
+        } else {
+            // GPU-only / uncached external dma-buf (e.g. UBWC AHB): never force IOCOHERENT.
+            &[0]
+        };
+
+    for &flags in attempts {
         let mut req = kgsl_gpuobj_import {
             priv_: &mut import_dmabuf as *mut _ as u64,
             priv_len: size_of::<kgsl_gpuobj_import_dma_buf>() as u64,
@@ -280,34 +252,6 @@ pub fn gpuobj_import_dmabuf(
     Err(Error::InternalError)
 }
 
-pub fn dmabuf_flush(fd: BorrowedFd<'_>) {
-    let start = dma_buf_sync {
-        flags: DMA_BUF_SYNC_START | DMA_BUF_SYNC_WRITE,
-    };
-    let end = dma_buf_sync {
-        flags: DMA_BUF_SYNC_END | DMA_BUF_SYNC_WRITE,
-    };
-    // SAFETY: fd is a valid dma-buf fd.
-    unsafe {
-        let _ = dma_buf_ioctl_sync(fd, &start);
-        let _ = dma_buf_ioctl_sync(fd, &end);
-    }
-}
-
-pub fn dmabuf_invalidate(fd: BorrowedFd<'_>) {
-    let start = dma_buf_sync {
-        flags: DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ,
-    };
-    let end = dma_buf_sync {
-        flags: DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ,
-    };
-    // SAFETY: fd is a valid dma-buf fd.
-    unsafe {
-        let _ = dma_buf_ioctl_sync(fd, &start);
-        let _ = dma_buf_ioctl_sync(fd, &end);
-    }
-}
-
 pub fn gpumem_free_id(fd: BorrowedFd<'_>, gem_handle: u32) -> Result<()> {
     let mut req = kgsl_gpumem_free_id {
         id: gem_handle,
@@ -320,9 +264,16 @@ pub fn gpumem_free_id(fd: BorrowedFd<'_>, gem_handle: u32) -> Result<()> {
     Ok(())
 }
 
-pub fn gpumem_alloc_id(fd: BorrowedFd<'_>, size: u64, is_cached: bool) -> Result<(u32, u64)> {
-    let flags = if is_cached {
+pub fn gpumem_alloc_id(
+    fd: BorrowedFd<'_>,
+    size: u64,
+    cache_mode: MagmaCacheMode,
+    has_iocoherent: bool,
+) -> Result<(u32, u64)> {
+    let flags = if cache_mode.contains(MagmaCacheMode::WriteBackCoherent) && has_iocoherent {
         (KGSL_CACHEMODE_WRITEBACK << KGSL_CACHEMODE_SHIFT) | KGSL_MEMFLAGS_IOCOHERENT
+    } else if cache_mode.is_cached() {
+        KGSL_CACHEMODE_WRITEBACK << KGSL_CACHEMODE_SHIFT
     } else {
         KGSL_CACHEMODE_WRITECOMBINE << KGSL_CACHEMODE_SHIFT
     };
@@ -341,37 +292,34 @@ pub fn gpumem_alloc_id(fd: BorrowedFd<'_>, size: u64, is_cached: bool) -> Result
     Ok((req.id, req.gpuaddr as _))
 }
 
-pub fn vbo_alloc(fd: BorrowedFd<'_>) -> (u32, u64, u64) {
-    let mut vbo_id = 0;
-    let mut vbo_base = 0;
-    let mut vbo_size = 0;
-
-    for &size in &VBO_SIZE_LADDER {
-        let mut req = kgsl_gpuobj_alloc {
-            size,
-            flags: KGSL_MEMFLAGS_VBO | KGSL_MEMFLAGS_VBO_NO_MAP_ZERO,
-            ..Default::default()
-        };
-
-        // SAFETY: fd is valid and req is properly initialized.
-        if unsafe { kgsl_ioctl_gpuobj_alloc(fd, &mut req).is_ok() } {
-            let mut info = kgsl_gpuobj_info {
-                id: req.id,
-                ..Default::default()
-            };
-            // SAFETY: fd is valid and info is properly initialized.
-            if unsafe { kgsl_ioctl_gpuobj_info(fd, &mut info).is_ok() } {
-                vbo_id = req.id;
-                vbo_base = info.gpuaddr;
-                vbo_size = size;
-                break;
-            } else {
-                let _ = gpumem_free_id(fd, req.id);
-            }
-        }
+pub fn vbo_alloc(fd: BorrowedFd<'_>, size: u64) -> Result<(u32, u64, u64)> {
+    let page = page_size()?;
+    if size == 0 || (size & (page - 1)) != 0 {
+        return Err(Error::InvalidArgs);
     }
 
-    (vbo_id, vbo_base, vbo_size)
+    let mut req = kgsl_gpuobj_alloc {
+        size,
+        flags: KGSL_MEMFLAGS_VBO | KGSL_MEMFLAGS_VBO_NO_MAP_ZERO,
+        ..Default::default()
+    };
+
+    // SAFETY: fd is valid and req is properly initialized.
+    unsafe {
+        kgsl_ioctl_gpuobj_alloc(fd, &mut req)?;
+    }
+
+    let mut info = kgsl_gpuobj_info {
+        id: req.id,
+        ..Default::default()
+    };
+    // SAFETY: fd is valid and info is properly initialized.
+    if let Err(err) = unsafe { kgsl_ioctl_gpuobj_info(fd, &mut info) } {
+        let _ = gpumem_free_id(fd, req.id);
+        return Err(err.into());
+    }
+
+    Ok((req.id, info.gpuaddr, size))
 }
 
 pub fn gpumem_bind_range(

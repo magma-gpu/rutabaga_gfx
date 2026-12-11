@@ -4,17 +4,22 @@
 use std::os::fd::AsFd;
 use std::sync::Arc;
 
+use crate::magma::defines::MagmaAddressSpaceProperties;
+use crate::magma::defines::MagmaCacheMode;
 use crate::magma::defines::MagmaCreateBufferInfo;
 use crate::magma::defines::MagmaMappedMemoryRange;
 use crate::magma::error::Error;
 use crate::magma::error::Result;
 use crate::magma::protocol::MagmaGpuMapFlags;
+use crate::magma::sys::linux::dma_heap;
+use crate::magma::sys::linux::dma_heap::DmaHeap;
 use crate::magma::sys::linux::kgsl::ioctl;
 use crate::magma::traits::BackendAddressSpace;
 use crate::magma::traits::BackendBuffer;
 use crate::magma::traits::BackendPhysicalDevice;
 use crate::magma::traits::GenericAddressSpace;
 use crate::magma::traits::GenericBuffer;
+use crate::util::page_size;
 use crate::util::Handle as MagmaGpuHandle;
 use crate::util::MappedRegion;
 use crate::util::MemoryMapping;
@@ -38,10 +43,22 @@ pub struct KgslBuffer {
     dmabuf_fd: Option<OwnedDescriptor>,
 }
 
+fn compute_vbo_offset(vbo_base: u64, vbo_size: u64, gpu_va: u64, size: u64) -> Result<u64> {
+    let target_offset = gpu_va.checked_sub(vbo_base).ok_or(Error::InvalidArgs)?;
+    let end = target_offset.checked_add(size).ok_or(Error::InvalidArgs)?;
+    if end > vbo_size {
+        return Err(Error::InvalidArgs);
+    }
+    Ok(target_offset)
+}
+
 impl KgslAddressSpace {
-    pub fn new(physical_device: Arc<dyn BackendPhysicalDevice>) -> Result<KgslAddressSpace> {
+    pub fn new(
+        physical_device: Arc<dyn BackendPhysicalDevice>,
+        vbo_size: u64,
+    ) -> Result<KgslAddressSpace> {
         let fd = physical_device.as_fd().unwrap();
-        let (vbo_id, vbo_base, vbo_size) = ioctl::vbo_alloc(fd);
+        let (vbo_id, vbo_base, vbo_size) = ioctl::vbo_alloc(fd, vbo_size)?;
 
         Ok(KgslAddressSpace {
             physical_device,
@@ -50,31 +67,25 @@ impl KgslAddressSpace {
             vbo_size,
         })
     }
-
-    pub fn compute_target_offset(&self, gpu_va: u64) -> u64 {
-        if gpu_va >= self.vbo_base {
-            gpu_va - self.vbo_base
-        } else {
-            gpu_va
-        }
-    }
 }
 
 impl Drop for KgslAddressSpace {
     fn drop(&mut self) {
-        if self.vbo_id != 0 {
-            self.physical_device.close(self.vbo_id);
-        }
+        self.physical_device.close(self.vbo_id);
     }
 }
 
 impl GenericAddressSpace for KgslAddressSpace {
     fn as_vm_id(&self) -> Option<u32> {
-        if self.vbo_id != 0 {
-            Some(self.vbo_id)
-        } else {
-            None
-        }
+        Some(self.vbo_id)
+    }
+
+    fn get_properties(&self) -> Result<Option<MagmaAddressSpaceProperties>> {
+        Ok(Some(MagmaAddressSpaceProperties::new(
+            self.vbo_base,
+            self.vbo_size,
+            page_size()?,
+        )))
     }
 
     fn map_buffer_gpu(
@@ -86,18 +97,7 @@ impl GenericAddressSpace for KgslAddressSpace {
         _flags: MagmaGpuMapFlags,
     ) -> Result<()> {
         let child_id = buffer.id().ok_or(Error::Unimplemented)?;
-
-        if self.vbo_id == 0 {
-            return Ok(());
-        }
-
-        let target_offset = self.compute_target_offset(gpu_va);
-        if target_offset
-            .checked_add(size)
-            .is_none_or(|end| end > self.vbo_size)
-        {
-            return Err(Error::Unimplemented);
-        }
+        let target_offset = compute_vbo_offset(self.vbo_base, self.vbo_size, gpu_va, size)?;
 
         ioctl::gpumem_bind_range(
             self.physical_device.as_fd().unwrap(),
@@ -110,11 +110,7 @@ impl GenericAddressSpace for KgslAddressSpace {
     }
 
     fn unmap_buffer_gpu(&self, gpu_va: u64, size: u64) -> Result<()> {
-        if self.vbo_id == 0 {
-            return Ok(());
-        }
-
-        let target_offset = self.compute_target_offset(gpu_va);
+        let target_offset = compute_vbo_offset(self.vbo_base, self.vbo_size, gpu_va, size)?;
         ioctl::gpumem_unbind_range(
             self.physical_device.as_fd().unwrap(),
             self.vbo_id,
@@ -129,16 +125,24 @@ impl BackendAddressSpace for KgslAddressSpace {}
 impl KgslBuffer {
     pub fn new(
         physical_device: Arc<dyn BackendPhysicalDevice>,
+        dma_heap: Option<&DmaHeap>,
+        has_iocoherent: bool,
         create_info: &MagmaCreateBufferInfo,
     ) -> Result<KgslBuffer> {
         let fd = physical_device.as_fd().unwrap();
 
-        if let Ok(dmabuf_fd) = ioctl::dma_heap_alloc(create_info.size) {
+        if let Some(dma_heap) = dma_heap {
+            let dmabuf_fd = dma_heap.alloc(create_info.size)?;
             let import_handle = MagmaGpuHandle {
                 os_handle: dmabuf_fd.try_clone()?,
                 handle_type: MAGMA_GPU_HANDLE_TYPE_MEM_DMABUF,
             };
-            let id = ioctl::gpuobj_import_dmabuf(fd, &import_handle, true)?;
+            let import_cache = if has_iocoherent {
+                MagmaCacheMode::WriteBackCoherent
+            } else {
+                MagmaCacheMode::WriteBack
+            };
+            let id = ioctl::gpuobj_import_dmabuf(fd, &import_handle, import_cache, has_iocoherent)?;
             let map_info = if create_info.cache_mode.is_cpu_accessible() {
                 Some(MAGMA_MAP_CACHE_CACHED | MAGMA_MAP_ACCESS_RW)
             } else {
@@ -154,7 +158,7 @@ impl KgslBuffer {
         }
 
         let (id, _gpuaddr) =
-            ioctl::gpumem_alloc_id(fd, create_info.size, create_info.cache_mode.is_cached())?;
+            ioctl::gpumem_alloc_id(fd, create_info.size, create_info.cache_mode, has_iocoherent)?;
 
         Ok(KgslBuffer {
             physical_device,
@@ -172,12 +176,6 @@ impl KgslBuffer {
         map_info: Option<u32>,
         dmabuf_fd: Option<OwnedDescriptor>,
     ) -> Result<KgslBuffer> {
-        let map_info = if dmabuf_fd.is_some() {
-            map_info.map(|_| MAGMA_MAP_CACHE_CACHED | MAGMA_MAP_ACCESS_RW)
-        } else {
-            map_info
-        };
-
         Ok(KgslBuffer {
             physical_device,
             id,
@@ -211,14 +209,14 @@ impl GenericBuffer for KgslBuffer {
 
     fn invalidate(&self, _sync_flags: u64, _ranges: &[MagmaMappedMemoryRange]) -> Result<()> {
         if let Some(ref dmabuf_fd) = self.dmabuf_fd {
-            ioctl::dmabuf_invalidate(dmabuf_fd.as_fd());
+            dma_heap::dmabuf_invalidate(dmabuf_fd.as_fd());
         }
         Ok(())
     }
 
     fn flush(&self, _sync_flags: u64, _ranges: &[MagmaMappedMemoryRange]) -> Result<()> {
         if let Some(ref dmabuf_fd) = self.dmabuf_fd {
-            ioctl::dmabuf_flush(dmabuf_fd.as_fd());
+            dma_heap::dmabuf_flush(dmabuf_fd.as_fd());
         }
         Ok(())
     }

@@ -87,6 +87,37 @@ members = [
 ]
 
 [[extensible_structs]]
+name = 'MagmaDedicatedCreateInfo'
+extends = 'MagmaCreateBufferInfo'
+rust_member_name = 'dedicated_create_info'
+aspects = [ "common" ]
+stype = { name = "DedicatedCreateInfo", value = 0x00000017 }
+members = [
+    { name = "width", type = "u32" },
+    { name = "height", type = "u32" },
+    { name = "layers", type = "u32" },
+    { name = "drm_format", type = "u32" },
+    { name = "usage", type = "MagmaDedicatedUsageFlags" },
+    { name = "modifier", type = "u64" },
+]
+
+[[extensible_structs]]
+name = 'MagmaDedicatedLayoutInfo'
+extends = 'MagmaCreateBufferInfo'
+extends_responses = 'MagmaDeviceCreateBuffer'
+rust_member_name = 'dedicated_layout_info'
+aspects = [ "common" ]
+stype = { name = "DedicatedLayoutInfo", value = 0x00000018 }
+members = [
+    { name = "size", type = "u64" },
+    { name = "modifier", type = "u64" },
+    { name = "num_planes", type = "u32" },
+    { name = "cache_mode", type = "MagmaCacheMode" },
+    { name = "strides", type = "u32", array = { size = "4" } },
+    { name = "offsets", type = "u32", array = { size = "4" } },
+]
+
+[[extensible_structs]]
 name = 'MagmaDeviceCreateInfo'
 aspects = [ "common" ]
 stype = { name = "DeviceCreateInfo", value = 0x00000002 }

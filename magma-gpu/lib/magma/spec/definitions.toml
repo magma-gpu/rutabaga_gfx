@@ -114,6 +114,24 @@ Protected = 0x00000004
 LazilyAllocated = 0x00000008
 
 [[flags]]
+name = 'MagmaPhysicalDeviceFlags'
+type = "u32"
+[flags.entries]
+DedicatedImageAlloc = 0x00000001
+
+[[flags]]
+name = 'MagmaDedicatedUsageFlags'
+type = "u32"
+[flags.entries]
+Scanout = 0x00000001
+Render = 0x00000002
+Sampled = 0x00000004
+Linear = 0x00000008
+CpuRead = 0x00000010
+CpuWrite = 0x00000020
+Protected = 0x00000040
+
+[[flags]]
 name = 'MagmaSyncCapability'
 type = "u32"
 [flags.entries]

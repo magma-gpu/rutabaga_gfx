@@ -376,5 +376,221 @@ TEST_F(MagmaFfiTest, BufferLifecycleLoop) {
     }
 }
 
+TEST_F(MagmaFfiTest, MemoryAllocationReplyAndBudget) {
+    // 1. Live memory budget query succeeds for every advertised heap and rejects out-of-range
+    //    heap indices with INVALID_ARGS.
+    uint32_t chosen_heap_idx = 0;
+    for (uint32_t i = 0; i < mem_props_.memory_heap_count; i++) {
+        struct magma_heap_budget budget = {};
+        ASSERT_EQ(magma_device_get_memory_budget(device_, i, &budget), MAGMA_STATUS_SUCCESS);
+        EXPECT_GT(budget.budget, 0u);
+        if ((chosen_heap_mask_ & (1u << i)) != 0) {
+            chosen_heap_idx = i;
+        }
+    }
+    {
+        struct magma_heap_budget invalid_budget = {};
+        EXPECT_EQ(
+            magma_device_get_memory_budget(device_, mem_props_.memory_heap_count, &invalid_budget),
+            MAGMA_STATUS_INVALID_ARGS);
+    }
+
+    // 2. Real allocation + CPU mapping + live memory budget reply.
+    constexpr uint64_t kAllocSize = 16ULL * 1024ULL * 1024ULL;
+    auto info = MakeCreateBufferInfo(kAllocSize, chosen_heap_mask_, chosen_cache_mode_);
+    {
+        ScopedBuffer buf;
+        ASSERT_EQ(magma_device_create_buffer(device_, &info, buf.out()), MAGMA_STATUS_SUCCESS);
+        ASSERT_NE(buf.get(), nullptr);
+
+        struct magma_mapping mapping = {};
+        ASSERT_EQ(magma_buffer_map(buf.get(), &mapping), MAGMA_STATUS_SUCCESS);
+        ASSERT_NE(mapping.ptr, nullptr);
+        ASSERT_GE(mapping.size, kAllocSize);
+        auto* words = static_cast<uint32_t*>(mapping.ptr);
+        words[0] = 0x11223344u;
+        words[kAllocSize / sizeof(uint32_t) - 1] = 0x55667788u;
+        EXPECT_EQ(words[0], 0x11223344u);
+        EXPECT_EQ(words[kAllocSize / sizeof(uint32_t) - 1], 0x55667788u);
+
+        struct magma_heap_budget budget = {};
+        ASSERT_EQ(magma_device_get_memory_budget(device_, chosen_heap_idx, &budget),
+                  MAGMA_STATUS_SUCCESS);
+        EXPECT_GT(budget.budget, 0u);
+        if (dev_info_.vendor_id == MAGMA_VENDOR_ID_AMD) {
+            EXPECT_GT(budget.usage, 0u);
+        }
+
+        ASSERT_EQ(magma_buffer_unmap(buf.get()), MAGMA_STATUS_SUCCESS);
+        buf.ReleaseAndExpectSuccess();
+    }
+
+    // 3. Oversized allocation must be rejected by the host backend and returned in the reply
+    //    (not silently accepted fire-and-forget).
+    auto huge_info =
+        MakeCreateBufferInfo(1ULL << 50, chosen_heap_mask_, chosen_cache_mode_, 0, 4096);
+    magma_buffer_t huge_buf = nullptr;
+    const magma_status_t huge_status = magma_device_create_buffer(device_, &huge_info, &huge_buf);
+    EXPECT_TRUE(huge_status == MAGMA_STATUS_MEMORY_ERROR ||
+                huge_status == MAGMA_STATUS_INVALID_ARGS)
+        << "unexpected status for 1 PiB allocation: " << huge_status;
+    EXPECT_EQ(huge_buf, nullptr);
+    if (huge_buf != nullptr) {
+        magma_buffer_release(&huge_buf);
+    }
+}
+
+TEST_F(MagmaFfiTest, AddressSpaceGetProperties) {
+    struct magma_address_space_properties props = {};
+    ASSERT_EQ(magma_address_space_get_properties(address_space_, &props), MAGMA_STATUS_SUCCESS);
+    EXPECT_EQ(props.header.s_type, MAGMA_STRUCTURE_TYPE_ADDRESS_SPACE_PROPERTIES);
+    EXPECT_EQ(props.header.size, sizeof(props));
+    EXPECT_GT(props.va_size, 0u);
+    EXPECT_GE(props.mem_alignment, 4096u);
+    EXPECT_GE(cmd_gpu_va_, props.va_start);
+    EXPECT_LE(cmd_gpu_va_ - props.va_start + cmd_buffer_size_, props.va_size);
+}
+
+TEST_F(MagmaFfiTest, DedicatedImageBuffer) {
+    // DRM_FORMAT_ABGR8888 ('A', 'B', '2', '4')
+    constexpr uint32_t kDrmFormatAbgr8888 =
+        static_cast<uint32_t>('A') | (static_cast<uint32_t>('B') << 8) |
+        (static_cast<uint32_t>('2') << 16) | (static_cast<uint32_t>('4') << 24);
+
+    auto make_dedicated_create = [](uint32_t width, uint32_t height, uint32_t layers,
+                                    uint32_t drm_format, magma_dedicated_usage_flags_t usage,
+                                    const void* p_next = nullptr) {
+        struct magma_dedicated_create_info info = {};
+        info.header.s_type = MAGMA_STRUCTURE_TYPE_DEDICATED_CREATE_INFO;
+        info.header.size = sizeof(info);
+        info.header.p_next = p_next;
+        info.width = width;
+        info.height = height;
+        info.layers = layers;
+        info.drm_format = drm_format;
+        info.usage = usage;
+        info.modifier = 0;
+        return info;
+    };
+
+    auto make_dedicated_layout = [](const void* p_next = nullptr) {
+        struct magma_dedicated_layout_info info = {};
+        info.header.s_type = MAGMA_STRUCTURE_TYPE_DEDICATED_LAYOUT_INFO;
+        info.header.size = sizeof(info);
+        info.header.p_next = p_next;
+        return info;
+    };
+
+    // 1. DedicatedLayoutInfo without DedicatedCreateInfo must fail with INVALID_ARGS.
+    {
+        auto layout = make_dedicated_layout();
+        auto info = MakeCreateBufferInfo(4096, 0, MAGMA_CACHE_MODE_NONE, 0, 4096, &layout);
+        magma_buffer_t raw_buf = nullptr;
+        EXPECT_EQ(magma_device_create_buffer(device_, &info, &raw_buf), MAGMA_STATUS_INVALID_ARGS);
+        EXPECT_EQ(raw_buf, nullptr);
+    }
+
+    // 2. Wrong header.size on DedicatedCreateInfo / DedicatedLayoutInfo must fail with INVALID_ARGS.
+    {
+        auto dedicated = make_dedicated_create(256, 256, 1, kDrmFormatAbgr8888,
+                                               MAGMA_DEDICATED_USAGE_FLAGS_LINEAR);
+        dedicated.header.size -= 4;
+        auto info = MakeCreateBufferInfo(0, 0, MAGMA_CACHE_MODE_NONE, 0, 4096, &dedicated);
+        magma_buffer_t raw_buf = nullptr;
+        EXPECT_EQ(magma_device_create_buffer(device_, &info, &raw_buf), MAGMA_STATUS_INVALID_ARGS);
+        EXPECT_EQ(raw_buf, nullptr);
+    }
+    {
+        auto layout = make_dedicated_layout();
+        layout.header.size -= 4;
+        auto dedicated = make_dedicated_create(256, 256, 1, kDrmFormatAbgr8888,
+                                               MAGMA_DEDICATED_USAGE_FLAGS_LINEAR, &layout);
+        auto info = MakeCreateBufferInfo(0, 0, MAGMA_CACHE_MODE_NONE, 0, 4096, &dedicated);
+        magma_buffer_t raw_buf = nullptr;
+        EXPECT_EQ(magma_device_create_buffer(device_, &info, &raw_buf), MAGMA_STATUS_INVALID_ARGS);
+        EXPECT_EQ(raw_buf, nullptr);
+    }
+
+    // 3. Duplicate DedicatedCreateInfo or combining with ImportHandleInfo must fail with INVALID_ARGS.
+    {
+        auto second = make_dedicated_create(256, 256, 1, kDrmFormatAbgr8888,
+                                            MAGMA_DEDICATED_USAGE_FLAGS_LINEAR);
+        auto first = make_dedicated_create(256, 256, 1, kDrmFormatAbgr8888,
+                                           MAGMA_DEDICATED_USAGE_FLAGS_LINEAR, &second);
+        auto info = MakeCreateBufferInfo(0, 0, MAGMA_CACHE_MODE_NONE, 0, 4096, &first);
+        magma_buffer_t raw_buf = nullptr;
+        EXPECT_EQ(magma_device_create_buffer(device_, &info, &raw_buf), MAGMA_STATUS_INVALID_ARGS);
+        EXPECT_EQ(raw_buf, nullptr);
+    }
+    {
+        struct magma_handle dummy_handle = {-1, MAGMA_HANDLE_TYPE_MEM_DMABUF};
+        auto dedicated = make_dedicated_create(256, 256, 1, kDrmFormatAbgr8888,
+                                               MAGMA_DEDICATED_USAGE_FLAGS_LINEAR);
+        auto import_ext = MakeImportHandleInfo(dummy_handle, &dedicated);
+        auto info = MakeCreateBufferInfo(4096, 0, MAGMA_CACHE_MODE_NONE,
+                                         MAGMA_BUFFER_FLAG_EXTERNAL, 4096, &import_ext);
+        magma_buffer_t raw_buf = nullptr;
+        EXPECT_EQ(magma_device_create_buffer(device_, &info, &raw_buf), MAGMA_STATUS_INVALID_ARGS);
+        EXPECT_EQ(raw_buf, nullptr);
+    }
+
+    // 4. Zero dimensions, zero layers, zero format, or unknown usage bit must fail with INVALID_ARGS.
+    {
+        auto bad_width = make_dedicated_create(0, 256, 1, kDrmFormatAbgr8888,
+                                               MAGMA_DEDICATED_USAGE_FLAGS_LINEAR);
+        auto info = MakeCreateBufferInfo(0, 0, MAGMA_CACHE_MODE_NONE, 0, 4096, &bad_width);
+        magma_buffer_t raw_buf = nullptr;
+        EXPECT_EQ(magma_device_create_buffer(device_, &info, &raw_buf), MAGMA_STATUS_INVALID_ARGS);
+        EXPECT_EQ(raw_buf, nullptr);
+    }
+    {
+        auto bad_usage = make_dedicated_create(256, 256, 1, kDrmFormatAbgr8888, 0x80000000u);
+        auto info = MakeCreateBufferInfo(0, 0, MAGMA_CACHE_MODE_NONE, 0, 4096, &bad_usage);
+        magma_buffer_t raw_buf = nullptr;
+        EXPECT_EQ(magma_device_create_buffer(device_, &info, &raw_buf), MAGMA_STATUS_INVALID_ARGS);
+        EXPECT_EQ(raw_buf, nullptr);
+    }
+
+    // 5. Valid dedicated image allocation request: must succeed with populated layout when
+    //    MAGMA_PHYSICAL_DEVICE_FLAGS_DEDICATED_IMAGE_ALLOC is advertised, or return UNIMPLEMENTED.
+    auto layout = make_dedicated_layout();
+    auto dedicated = make_dedicated_create(
+        256, 256, 1, kDrmFormatAbgr8888,
+        MAGMA_DEDICATED_USAGE_FLAGS_LINEAR | MAGMA_DEDICATED_USAGE_FLAGS_SCANOUT |
+            MAGMA_DEDICATED_USAGE_FLAGS_RENDER | MAGMA_DEDICATED_USAGE_FLAGS_SAMPLED,
+        &layout);
+    auto info = MakeCreateBufferInfo(0, 0, MAGMA_CACHE_MODE_NONE, MAGMA_BUFFER_FLAG_EXTERNAL, 4096,
+                                     &dedicated);
+    magma_buffer_t raw_buf = nullptr;
+    const magma_status_t status = magma_device_create_buffer(device_, &info, &raw_buf);
+
+    if ((dev_info_.flags & MAGMA_PHYSICAL_DEVICE_FLAGS_DEDICATED_IMAGE_ALLOC) != 0) {
+        ASSERT_EQ(status, MAGMA_STATUS_SUCCESS);
+        ScopedBuffer buf(raw_buf);
+        ASSERT_NE(buf.get(), nullptr);
+        EXPECT_EQ(layout.header.s_type, MAGMA_STRUCTURE_TYPE_DEDICATED_LAYOUT_INFO);
+        EXPECT_EQ(layout.header.size, sizeof(layout));
+        EXPECT_EQ(layout.header.p_next, nullptr);
+        EXPECT_GE(layout.size, 256u * 256u * 4u);
+        EXPECT_GE(layout.num_planes, 1u);
+        EXPECT_GE(layout.strides[0], 256u * 4u);
+
+        if (layout.cache_mode != MAGMA_CACHE_MODE_NONE) {
+            struct magma_mapping mapping = {};
+            ASSERT_EQ(magma_buffer_map(buf.get(), &mapping), MAGMA_STATUS_SUCCESS);
+            ASSERT_NE(mapping.ptr, nullptr);
+            EXPECT_GE(mapping.size, layout.size);
+            auto* words = static_cast<uint32_t*>(mapping.ptr);
+            words[0] = 0x31415926u;
+            EXPECT_EQ(words[0], 0x31415926u);
+            ASSERT_EQ(magma_buffer_unmap(buf.get()), MAGMA_STATUS_SUCCESS);
+        }
+        buf.ReleaseAndExpectSuccess();
+    } else {
+        EXPECT_EQ(status, MAGMA_STATUS_UNIMPLEMENTED);
+        EXPECT_EQ(raw_buf, nullptr);
+    }
+}
+
 }  // namespace
 }  // namespace magma_test

@@ -28,6 +28,7 @@ use crate::magma::defines::MagmaTimestampProperties;
 use crate::magma::error::Error;
 use crate::magma::error::Result;
 use crate::magma::sys::linux::bindings::kgsl_bindings::*;
+use crate::magma::sys::linux::dma_heap::DmaHeap;
 use crate::magma::sys::linux::kgsl::ioctl;
 use crate::magma::sys::linux::kgsl::memory::KgslAddressSpace;
 use crate::magma::sys::linux::kgsl::memory::KgslBuffer;
@@ -84,7 +85,7 @@ impl PlatformPhysicalDevice for KgslDeviceDescriptor {
 
     fn import(&self, handle: MagmaGpuHandle) -> Result<u32> {
         let fd = self.as_fd().unwrap();
-        ioctl::gpuobj_import_dmabuf(fd, &handle, true)
+        ioctl::gpuobj_import_dmabuf(fd, &handle, MagmaCacheMode::empty(), false)
     }
 
     fn close(&self, gem_handle: u32) {
@@ -112,23 +113,35 @@ impl GenericPhysicalDevice for KgslDeviceDescriptor {
 }
 impl BackendPhysicalDevice for KgslDeviceDescriptor {}
 
+const DEFAULT_KGSL_GPU_VA64_SIZE: u64 = 0x40_0000_0000; // 256 GiB
+const DEFAULT_UCHE_TRAP_BASE: u64 = 0x1fffffffff000;
+
 #[derive(Debug)]
 pub struct KgslPhysicalDevice {
     node: LinuxDeviceNode,
+    dma_heap: Option<Arc<DmaHeap>>,
+    has_iocoherent: bool,
     gpu_id: u32,
-    va_size: u64,
+    vbo_size: u64,
     adreno_info: MagmaAdrenoDeviceInfo,
     mem_heaps: Vec<MagmaHeap>,
 }
 
 pub struct Kgsl {
     physical_device: Arc<dyn BackendPhysicalDevice>,
+    dma_heap: Option<Arc<DmaHeap>>,
+    has_iocoherent: bool,
     mem_heaps: Vec<MagmaHeap>,
+    vbo_size: u64,
     semaphore_notify: Arc<(Mutex<u64>, Condvar)>,
 }
 
 impl KgslPhysicalDevice {
-    pub fn new(path: PathBuf, descriptor: OwnedDescriptor) -> KgslPhysicalDevice {
+    pub fn new(
+        path: PathBuf,
+        descriptor: OwnedDescriptor,
+        dma_heap: Option<Arc<DmaHeap>>,
+    ) -> KgslPhysicalDevice {
         let fd = descriptor.as_fd();
         let devinfo = ioctl::get_devinfo(fd).unwrap_or_default();
         let chip_id = devinfo.chip_id as u64;
@@ -141,11 +154,19 @@ impl KgslPhysicalDevice {
         };
         #[allow(clippy::unnecessary_cast)] // c_ulong is u32 on 32-bit targets
         let gmem_size = devinfo.gmem_sizebytes as u64;
-        let va_size = ioctl::get_u64_prop(fd, KGSL_PROP_GPU_VA64_SIZE).unwrap_or(1u64 << 48);
+        let page = page_size().unwrap_or(4096);
+        let va_size = ioctl::get_u64_prop(fd, KGSL_PROP_GPU_VA64_SIZE)
+            .ok()
+            .filter(|&v| v >= page * 2)
+            .unwrap_or(DEFAULT_KGSL_GPU_VA64_SIZE);
+        // Reserve half of the 64-bit GPU VA space for the VBO so ample VA remains for imported BOs.
+        let vbo_size = (va_size / 2) & !(page - 1);
 
         #[allow(clippy::unnecessary_cast)] // c_ulong is u32 on 32-bit targets
         let gmem_base = ioctl::get_u64_prop(fd, KGSL_PROP_UCHE_GMEM_VADDR)
             .unwrap_or(devinfo.gmem_gpubaseaddr as u64);
+        let uche_trap_base =
+            ioctl::get_u64_prop(fd, KGSL_PROP_UCHE_TRAP_BASE).unwrap_or(DEFAULT_UCHE_TRAP_BASE);
         let ubwc_mode = ioctl::get_u32_prop(fd, KGSL_PROP_UBWC_MODE).unwrap_or(0);
         let highest_bank_bit = ioctl::get_u32_prop(fd, KGSL_PROP_HIGHEST_BANK_BIT).unwrap_or(0);
         let raytracing = ioctl::get_u32_prop(fd, KGSL_PROP_IS_RAYTRACING_ENABLED).unwrap_or(0);
@@ -169,6 +190,7 @@ impl KgslPhysicalDevice {
             chip_id,
             gmem_size,
             gmem_base,
+            uche_trap_base,
             gpu_id,
             highest_bank_bit,
             ubwc_swizzle,
@@ -177,19 +199,24 @@ impl KgslPhysicalDevice {
             flags: 0,
         };
 
+        let iocoherent_wb_flags =
+            (KGSL_CACHEMODE_WRITEBACK << KGSL_CACHEMODE_SHIFT) | KGSL_MEMFLAGS_IOCOHERENT;
+        let has_iocoherent = ioctl::is_memory_type_supported(fd, iocoherent_wb_flags);
+
         // 8 GiB unified memory heap
         let heap_size = 8 * 1024 * 1024 * 1024;
-        // When /dev/dma_heap/system is accessible, KgslBuffer::new allocates WB +
-        // IOCOHERENT dma-bufs exclusively; advertising only WriteBackCoherent
+        // When a dma-buf system heap is available, KgslBuffer::new allocates cached
+        // system-heap dma-bufs exclusively; advertising only the matching WB mode
         // keeps guest/host Virtio-GPU cacheability identical.
-        let has_dma_heap = std::fs::OpenOptions::new()
-            .read(true)
-            .open("/dev/dma_heap/system")
-            .is_ok();
-        let supported_cache_modes = if has_dma_heap {
+        let cached_mode = if has_iocoherent {
             MagmaCacheMode::WriteBackCoherent
         } else {
-            MagmaCacheMode::WriteBackCoherent | MagmaCacheMode::WriteCombining
+            MagmaCacheMode::WriteBack
+        };
+        let supported_cache_modes = if dma_heap.is_some() {
+            cached_mode
+        } else {
+            cached_mode | MagmaCacheMode::WriteCombining
         };
         let mem_heaps = vec![MagmaHeap {
             heap_size,
@@ -201,8 +228,10 @@ impl KgslPhysicalDevice {
 
         KgslPhysicalDevice {
             node: LinuxDeviceNode::new(path, descriptor),
+            dma_heap,
+            has_iocoherent,
             gpu_id,
-            va_size,
+            vbo_size,
             adreno_info,
             mem_heaps,
         }
@@ -227,7 +256,10 @@ impl GenericPhysicalDevice for KgslPhysicalDevice {
             Arc::new(KgslDeviceDescriptor::new(fd));
         Ok(Arc::new(Kgsl::new(
             device_descriptor,
+            self.dma_heap.clone(),
+            self.has_iocoherent,
             self.mem_heaps.clone(),
+            self.vbo_size,
         )))
     }
 
@@ -242,15 +274,12 @@ impl GenericPhysicalDevice for KgslPhysicalDevice {
         )])
     }
 
-    // KGSL binds one SMMU pagetable per host PID, so multi-tenant guest
-    // isolation relies on Broccolini spawning one worker process per Magma
-    // context, each owning its own 64 GiB VBO. Remaining work: query
-    // AddressSpaceProperties per context instead of caching probe-child
-    // vbo_base in capsets, and cap MagmaVirtioGpuThreadPool to 1-2 threads.
+    // Static upper-bound VA size for physical-device limits; each KgslAddressSpace
+    // reports its actual per-context (vbo_base, vbo_size) via get_properties().
     fn get_address_space_properties(&self) -> Result<MagmaAddressSpaceProperties> {
         Ok(MagmaAddressSpaceProperties::new(
-            0x1_0000_0000,
-            self.va_size,
+            0,
+            self.vbo_size,
             page_size()?,
         ))
     }
@@ -282,10 +311,19 @@ impl GenericPhysicalDevice for KgslPhysicalDevice {
 }
 
 impl Kgsl {
-    pub fn new(physical_device: Arc<dyn BackendPhysicalDevice>, mem_heaps: Vec<MagmaHeap>) -> Kgsl {
+    pub fn new(
+        physical_device: Arc<dyn BackendPhysicalDevice>,
+        dma_heap: Option<Arc<DmaHeap>>,
+        has_iocoherent: bool,
+        mem_heaps: Vec<MagmaHeap>,
+        vbo_size: u64,
+    ) -> Kgsl {
         Kgsl {
             physical_device,
+            dma_heap,
+            has_iocoherent,
             mem_heaps,
+            vbo_size,
             semaphore_notify: Arc::new((Mutex::new(0), Condvar::new())),
         }
     }
@@ -306,6 +344,7 @@ impl GenericDevice for Kgsl {
     fn create_address_space(self: Arc<Kgsl>) -> Result<Arc<dyn BackendAddressSpace>> {
         Ok(Arc::new(KgslAddressSpace::new(
             self.physical_device.clone(),
+            self.vbo_size,
         )?))
     }
 
@@ -324,7 +363,12 @@ impl GenericDevice for Kgsl {
         self: Arc<Kgsl>,
         create_info: &MagmaCreateBufferInfo,
     ) -> Result<Arc<dyn BackendBuffer>> {
-        let buf = KgslBuffer::new(self.physical_device.clone(), create_info)?;
+        let buf = KgslBuffer::new(
+            self.physical_device.clone(),
+            self.dma_heap.as_deref(),
+            self.has_iocoherent,
+            create_info,
+        )?;
         let buf: Arc<dyn BackendBuffer> = Arc::new(buf);
         self.physical_device.register_buffer(&buf);
         Ok(buf)
@@ -333,7 +377,13 @@ impl GenericDevice for Kgsl {
     fn import(self: Arc<Kgsl>, info: MagmaImportBufferInfo) -> Result<Arc<dyn BackendBuffer>> {
         let size: usize = info.create_info.size.try_into()?;
         let dmabuf_fd = info.handle.os_handle.try_clone()?;
-        let id = self.physical_device.import(info.handle)?;
+        let fd = self.physical_device.as_fd().unwrap();
+        let id = ioctl::gpuobj_import_dmabuf(
+            fd,
+            &info.handle,
+            info.create_info.cache_mode,
+            self.has_iocoherent,
+        )?;
         if let Some(existing) = self.physical_device.find_buffer(id) {
             return Ok(existing);
         }

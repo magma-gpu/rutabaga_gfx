@@ -403,6 +403,7 @@ class PostProcessedApiData:
                                 stype_value=obj.stype_value,
                                 extends=list(obj.extends),
                                 extends_commands=list(obj.extends_commands),
+                                extends_responses=list(obj.extends_responses),
                                 rust_member_name=obj.rust_member_name,
                                 initial_offset=STRUCTURE_TYPE_HEADER_SIZE,
                             )
@@ -451,8 +452,24 @@ class PostProcessedApiData:
             )
             cmd.req_struct.aspect_mask = ApiAspectMask.WIRE
 
-            if cmd.response:
-                resp_members = [m for m in wire_inputs if m.direction == Direction.INOUT]
+            if cmd.has_response:
+                resp_members: T.List[GorgonzolaStructMember] = []
+                inout_members = [m for m in wire_inputs if m.direction == Direction.INOUT]
+                if cmd.response_return_field is not None:
+                    if any(m.name == cmd.response_return_field for m in inout_members):
+                        raise ValueError(
+                            f"Command '{cmd.name}' response return_field "
+                            f"'{cmd.response_return_field}' collides with an inout parameter."
+                        )
+                    resp_members.append(
+                        GorgonzolaStructMember(
+                            name=cmd.response_return_field,
+                            type=cmd.ret,
+                            direction=Direction.INOUT,
+                            is_pointer=False,
+                        )
+                    )
+                resp_members.extend(inout_members)
                 cmd.resp_struct = GorgonzolaStruct(
                     name=f'{cmd_pascal}Resp',
                     members=resp_members,
@@ -524,6 +541,8 @@ class PostProcessedApiData:
                     ext.aspect_mask |= parent.aspect_mask
                     stack.extend(parent.extends)
                 for cmd in ext.extends_commands:
+                    ext.aspect_mask |= cmd.aspect_mask & ApiAspectMask.WIRE
+                for cmd in ext.extends_responses:
                     ext.aspect_mask |= cmd.aspect_mask & ApiAspectMask.WIRE
 
         self._propagate_type_dependencies()

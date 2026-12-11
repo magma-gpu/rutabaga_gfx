@@ -18,6 +18,8 @@ use magma_gpu::magma::Buffer;
 use magma_gpu::magma::Device;
 use magma_gpu::magma::MagmaAddressSpaceProperties;
 use magma_gpu::magma::MagmaCreateBufferInfo;
+use magma_gpu::magma::MagmaDedicatedCreateInfo;
+use magma_gpu::magma::MagmaDedicatedLayoutInfo;
 use magma_gpu::magma::MagmaEnumeratePhysicalDevicesInfo;
 use magma_gpu::magma::MagmaHandle;
 use magma_gpu::magma::MagmaImportBufferInfo;
@@ -35,6 +37,8 @@ use magma_gpu::magma::Semaphore;
 use magma_gpu::magma::MAGMA_MAX_MEMORY_HEAPS;
 use magma_gpu::magma::MAGMA_STRUCTURE_TYPE_ADDRESS_SPACE_PROPERTIES;
 use magma_gpu::magma::MAGMA_STRUCTURE_TYPE_CREATE_BUFFER_INFO;
+use magma_gpu::magma::MAGMA_STRUCTURE_TYPE_DEDICATED_CREATE_INFO;
+use magma_gpu::magma::MAGMA_STRUCTURE_TYPE_DEDICATED_LAYOUT_INFO;
 use magma_gpu::magma::MAGMA_STRUCTURE_TYPE_IMPORT_HANDLE_INFO;
 use magma_gpu::magma::MAGMA_STRUCTURE_TYPE_MEMORY_PROPERTIES;
 use magma_gpu::magma::MAGMA_STRUCTURE_TYPE_PHYSICAL_DEVICE_INFO;
@@ -258,19 +262,46 @@ pub unsafe extern "C" fn magma_device_create_buffer(
         }
 
         let mut import_ext: Option<MagmaImportHandleInfo> = None;
+        let mut has_dedicated_create = false;
+        let mut has_dedicated_layout = false;
         let mut curr = info.header.p_next as usize;
         while curr != 0 {
             let header = &*(curr as *const MagmaStructureTypeHeader);
             let next = header.p_next as usize;
-            if header.stype == MAGMA_STRUCTURE_TYPE_IMPORT_HANDLE_INFO {
-                if import_ext.is_some()
-                    || header.size != std::mem::size_of::<MagmaImportHandleInfo>() as u32
-                {
-                    return MagmaStatus::InvalidArgs as i32;
+            match header.stype {
+                MAGMA_STRUCTURE_TYPE_IMPORT_HANDLE_INFO => {
+                    if import_ext.is_some()
+                        || header.size != std::mem::size_of::<MagmaImportHandleInfo>() as u32
+                    {
+                        return MagmaStatus::InvalidArgs as i32;
+                    }
+                    import_ext = Some(*(curr as *const MagmaImportHandleInfo));
                 }
-                import_ext = Some(*(curr as *const MagmaImportHandleInfo));
+                MAGMA_STRUCTURE_TYPE_DEDICATED_CREATE_INFO => {
+                    if has_dedicated_create
+                        || header.size != std::mem::size_of::<MagmaDedicatedCreateInfo>() as u32
+                    {
+                        return MagmaStatus::InvalidArgs as i32;
+                    }
+                    has_dedicated_create = true;
+                }
+                MAGMA_STRUCTURE_TYPE_DEDICATED_LAYOUT_INFO => {
+                    if has_dedicated_layout
+                        || header.size != std::mem::size_of::<MagmaDedicatedLayoutInfo>() as u32
+                    {
+                        return MagmaStatus::InvalidArgs as i32;
+                    }
+                    has_dedicated_layout = true;
+                }
+                _ => {}
             }
             curr = next;
+        }
+
+        if (import_ext.is_some() && (has_dedicated_create || has_dedicated_layout))
+            || (has_dedicated_layout && !has_dedicated_create)
+        {
+            return MagmaStatus::InvalidArgs as i32;
         }
 
         if let Some(ext) = import_ext {

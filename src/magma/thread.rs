@@ -11,8 +11,11 @@ use std::thread;
 use log::error;
 
 use crate::magma::device_state::MagmaDeviceState;
+use crate::magma::dispatcher::DispatchOutcome;
+use crate::magma::dispatcher::DispatchReply;
 use crate::magma::dispatcher::MagmaDispatcher;
 use magma_gpu::magma::decoder::decode;
+use magma_gpu::magma::encoder::Encoder;
 use magma_gpu::magma::ring::MagmaRingBuffer;
 use magma_gpu::magma::ring::RingSeqno;
 use magma_gpu::magma::ring::RING_STATUS_ACTIVE;
@@ -141,12 +144,50 @@ impl MagmaVirtioGpuThreadPool {
                         let Some(msg) = decode(&mut reader) else {
                             break;
                         };
+                        let completed = channel.ring.completed_seqno() + 1;
                         match channel.dispatcher.dispatch(msg, &mut reader) {
-                            Ok(Some(dep)) => {
+                            Ok(DispatchOutcome::Blocked(dep)) => {
                                 blocked_on = Some(dep);
                                 return consumed_bytes;
                             }
-                            Ok(None) => {}
+                            Ok(DispatchOutcome::Completed(Some(reply))) => {
+                                if !channel.ring.has_reply_buffer() {
+                                    error!(
+                                        "Magma ring {} has no reply buffer for reply",
+                                        channel.ring_idx
+                                    );
+                                } else {
+                                    let reply_buf = match reply {
+                                        DispatchReply::Message(resp) => {
+                                            let mut buf =
+                                                Vec::with_capacity(resp.header().size as usize);
+                                            let mut encoder = Encoder::new(&mut buf);
+                                            match encoder.encode_msg(&resp) {
+                                                Ok(()) => Some(buf),
+                                                Err(err) => {
+                                                    error!(
+                                                        "Magma ring {} failed to encode reply: {err:?}",
+                                                        channel.ring_idx
+                                                    );
+                                                    None
+                                                }
+                                            }
+                                        }
+                                        DispatchReply::Encoded(buf) => Some(buf),
+                                    };
+                                    if let Some(reply_buf) = reply_buf {
+                                        if let Err(err) =
+                                            channel.ring.write_reply(completed, &reply_buf)
+                                        {
+                                            error!(
+                                                "Magma ring {} failed to write reply: {err:?}",
+                                                channel.ring_idx
+                                            );
+                                        }
+                                    }
+                                }
+                            }
+                            Ok(DispatchOutcome::Completed(None)) => {}
                             Err(err) => {
                                 error!(
                                     "Magma ring {} command failed after decode: {err:?}",
@@ -155,7 +196,6 @@ impl MagmaVirtioGpuThreadPool {
                             }
                         }
                         consumed_bytes = initial_available - reader.available_bytes();
-                        let completed = channel.ring.completed_seqno() + 1;
                         channel.ring.set_completed_seqno(completed);
                         channel
                             .state

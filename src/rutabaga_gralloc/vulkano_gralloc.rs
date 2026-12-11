@@ -55,6 +55,7 @@ use vulkano::LoadingError;
 use vulkano::VulkanError;
 use vulkano::VulkanLibrary;
 
+use crate::handle::RutabagaHandle;
 use crate::rutabaga_gralloc::formats::canonical_image_requirements;
 use crate::rutabaga_gralloc::formats::DrmFormat;
 use crate::rutabaga_gralloc::gralloc::Gralloc;
@@ -535,7 +536,7 @@ impl Gralloc for VulkanoGralloc {
         Ok(reqs)
     }
 
-    fn allocate_memory(&mut self, reqs: ImageMemoryRequirements) -> RutabagaResult<MagmaGpuHandle> {
+    fn allocate_memory(&mut self, reqs: ImageMemoryRequirements) -> RutabagaResult<RutabagaHandle> {
         let vulkan_info = reqs.vulkan_info.ok_or(RutabagaError::InvalidVulkanInfo)?;
 
         let device = self.get_default_device()?.clone();
@@ -580,7 +581,8 @@ impl Gralloc for VulkanoGralloc {
         Ok(MagmaGpuHandle {
             os_handle: descriptor,
             handle_type: rutabaga_type,
-        })
+        }
+        .into())
     }
 
     /// Implementations must map the memory associated with the `resource_id` upon success.

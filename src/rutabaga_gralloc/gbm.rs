@@ -18,6 +18,7 @@ use magma_gpu::util::FromRawDescriptor;
 use magma_gpu::util::Handle as MagmaGpuHandle;
 use magma_gpu::util::MAGMA_GPU_HANDLE_TYPE_MEM_DMABUF;
 
+use crate::handle::RutabagaHandle;
 use crate::rutabaga_gralloc::formats::DrmFormat;
 use crate::rutabaga_gralloc::gbm_bindings::*;
 use crate::rutabaga_gralloc::gralloc::Gralloc;
@@ -172,7 +173,7 @@ impl Gralloc for GbmDevice {
         Ok(reqs)
     }
 
-    fn allocate_memory(&mut self, reqs: ImageMemoryRequirements) -> RutabagaResult<MagmaGpuHandle> {
+    fn allocate_memory(&mut self, reqs: ImageMemoryRequirements) -> RutabagaResult<RutabagaHandle> {
         let last_buffer = self.last_buffer.take();
         if let Some(gbm_buffer) = last_buffer {
             if gbm_buffer.width() == reqs.info.width
@@ -183,7 +184,8 @@ impl Gralloc for GbmDevice {
                 return Ok(MagmaGpuHandle {
                     os_handle: dmabuf,
                     handle_type: MAGMA_GPU_HANDLE_TYPE_MEM_DMABUF,
-                });
+                }
+                .into());
             }
             // If dimensions or format don't match, drop the stashed buffer and fall through
             // to allocate a new one matching the requested requirements.
@@ -213,7 +215,8 @@ impl Gralloc for GbmDevice {
         Ok(MagmaGpuHandle {
             os_handle: dmabuf,
             handle_type: MAGMA_GPU_HANDLE_TYPE_MEM_DMABUF,
-        })
+        }
+        .into())
     }
 }
 

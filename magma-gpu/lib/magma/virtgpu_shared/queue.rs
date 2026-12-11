@@ -23,8 +23,10 @@ use crate::magma::protocol::MagmaWireSubmitInfoHeader;
 use crate::magma::protocol::MagmaWireSubmitMapBufferInfo;
 use crate::magma::protocol::MagmaWireSubmitSyncInfo;
 use crate::magma::protocol::MagmaWireSubmitSyncInfoHeader;
+use crate::magma::protocol::QueueCheckStatus;
 use crate::magma::protocol::QueueSubmit;
 use crate::magma::protocol::QueueSubmitHeader;
+use crate::magma::protocol::MAGMA_OPCODE_QUEUE_CHECK_STATUS;
 use crate::magma::protocol::MAGMA_OPCODE_QUEUE_SUBMIT;
 use crate::magma::protocol::MAGMA_TIMEOUT_INFINITE;
 use crate::magma::ring::MagmaRingBuffer;
@@ -203,11 +205,10 @@ impl<T: VirtioGpuTransport> GenericQueue for VirtioGpuQueue<T> {
             * (std::mem::size_of::<u32>() + std::mem::size_of::<u64>());
 
         let mut cmd = QueueSubmit {
-            header: MagmaCommandHeader {
-                opcode: MAGMA_OPCODE_QUEUE_SUBMIT,
-                size: (std::mem::size_of::<QueueSubmitHeader>() + dynamic_bytes) as u32,
-                p_next: 0,
-            },
+            header: MagmaCommandHeader::new(
+                MAGMA_OPCODE_QUEUE_SUBMIT,
+                (std::mem::size_of::<QueueSubmitHeader>() + dynamic_bytes) as u32,
+            ),
             queue: self.object_id,
             _pad0: 0,
             submit_info: wire_submit_info,
@@ -270,6 +271,19 @@ impl<T: VirtioGpuTransport> GenericQueue for VirtioGpuQueue<T> {
         }
 
         Ok(())
+    }
+
+    fn check_status(&self) -> Result<()> {
+        let req = QueueCheckStatus {
+            header: MagmaCommandHeader::new(
+                MAGMA_OPCODE_QUEUE_CHECK_STATUS,
+                std::mem::size_of::<QueueCheckStatus>() as u32,
+            ),
+            queue: self.object_id,
+            _padding: 0,
+        };
+        let resp = self.device.call_cpu_cmd(req)?;
+        Error::from_status(resp.status)
     }
 }
 

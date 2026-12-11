@@ -2,11 +2,13 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-//! formats: Utility file for dealing with DRM and VK formats, and canonical
-//! size calculations.
+//! formats: Utility file for dealing with DRM, VK, and AHardwareBuffer formats,
+//! and canonical size calculations.
 
 use std::fmt;
 
+#[cfg(target_os = "android")]
+use nativewindow::AHardwareBuffer_Format;
 #[cfg(feature = "vulkano")]
 use vulkano::format::Format as VulkanFormat;
 #[cfg(feature = "vulkano")]
@@ -43,6 +45,18 @@ pub const DRM_FORMAT_ABGR16161616F: [u8; 4] = *b"AB4H";
 pub const DRM_FORMAT_NV12: [u8; 4] = *b"NV12";
 pub const DRM_FORMAT_YVU420: [u8; 4] = *b"YV12";
 
+// Formats not exposed inside `nativewindow::AHardwareBuffer_Format`:
+// - `B8G8R8A8_UNORM` (`HAL_PIXEL_FORMAT_BGRA_8888`) is in an anonymous enum in
+//   `vndk/hardware_buffer.h`, so `libnativewindow_rs` does not re-export it.
+// - `B10G10R10A2_UNORM` and `B10G10R10X2_UNORM` were added in newer Android SDKs;
+//   raw `AHardwareBuffer_Format::Type` (`u32`) constants work across SDK versions.
+#[cfg(target_os = "android")]
+const AHARDWAREBUFFER_FORMAT_B8G8R8A8_UNORM: AHardwareBuffer_Format::Type = 5;
+#[cfg(target_os = "android")]
+const AHARDWAREBUFFER_FORMAT_B10G10R10A2_UNORM: AHardwareBuffer_Format::Type = 0x43;
+#[cfg(target_os = "android")]
+const AHARDWAREBUFFER_FORMAT_B10G10R10X2_UNORM: AHardwareBuffer_Format::Type = 0x44;
+
 /// A [fourcc](https://en.wikipedia.org/wiki/FourCC) format identifier.
 #[derive(Copy, Clone, Eq, PartialEq, Default)]
 pub struct DrmFormat(pub u32);
@@ -53,7 +67,7 @@ pub struct PlanarLayout {
     pub num_planes: usize,
     horizontal_subsampling: [u32; 3],
     vertical_subsampling: [u32; 3],
-    bytes_per_pixel: [u32; 3],
+    pub bytes_per_pixel: [u32; 3],
 }
 
 static PACKED_1BPP: PlanarLayout = PlanarLayout {
@@ -136,6 +150,32 @@ impl DrmFormat {
             DRM_FORMAT_ABGR16161616F => Ok(PACKED_8BPP),
             DRM_FORMAT_NV12 => Ok(BIPLANAR_YUV420),
             DRM_FORMAT_YVU420 => Ok(TRIPLANAR_YUV420),
+            _ => Err(RutabagaError::InvalidGrallocDrmFormat),
+        }
+    }
+
+    #[cfg(target_os = "android")]
+    /// Returns the Android `AHardwareBuffer_Format` from the `DrmFormat`.
+    pub fn ahb_format(&self) -> RutabagaResult<AHardwareBuffer_Format::Type> {
+        match self.to_bytes() {
+            DRM_FORMAT_R8 => Ok(AHardwareBuffer_Format::AHARDWAREBUFFER_FORMAT_R8_UNORM),
+            DRM_FORMAT_RGB565 => Ok(AHardwareBuffer_Format::AHARDWAREBUFFER_FORMAT_R5G6B5_UNORM),
+            DRM_FORMAT_BGR888 => Ok(AHardwareBuffer_Format::AHARDWAREBUFFER_FORMAT_R8G8B8_UNORM),
+            DRM_FORMAT_ABGR8888 => {
+                Ok(AHardwareBuffer_Format::AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM)
+            }
+            DRM_FORMAT_XBGR8888 => {
+                Ok(AHardwareBuffer_Format::AHARDWAREBUFFER_FORMAT_R8G8B8X8_UNORM)
+            }
+            DRM_FORMAT_ARGB8888 | DRM_FORMAT_XRGB8888 => Ok(AHARDWAREBUFFER_FORMAT_B8G8R8A8_UNORM),
+            DRM_FORMAT_ABGR2101010 | DRM_FORMAT_XBGR2101010 => {
+                Ok(AHardwareBuffer_Format::AHARDWAREBUFFER_FORMAT_R10G10B10A2_UNORM)
+            }
+            DRM_FORMAT_ARGB2101010 => Ok(AHARDWAREBUFFER_FORMAT_B10G10R10A2_UNORM),
+            DRM_FORMAT_XRGB2101010 => Ok(AHARDWAREBUFFER_FORMAT_B10G10R10X2_UNORM),
+            DRM_FORMAT_ABGR16161616F => {
+                Ok(AHardwareBuffer_Format::AHARDWAREBUFFER_FORMAT_R16G16B16A16_FLOAT)
+            }
             _ => Err(RutabagaError::InvalidGrallocDrmFormat),
         }
     }

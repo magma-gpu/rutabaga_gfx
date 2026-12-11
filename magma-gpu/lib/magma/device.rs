@@ -11,6 +11,7 @@ use crate::magma::defines::MagmaCacheMode;
 use crate::magma::defines::MagmaCreateBufferInfo;
 use crate::magma::defines::MagmaCreateQueueInfo;
 use crate::magma::defines::MagmaCreateSemaphoreInfo;
+use crate::magma::defines::MagmaDedicatedUsageFlags;
 use crate::magma::defines::MagmaDeviceType;
 use crate::magma::defines::MagmaEnumeratePhysicalDevicesInfo;
 use crate::magma::defines::MagmaHeap;
@@ -49,6 +50,7 @@ pub struct PhysicalDevice {
 pub struct Device {
     device: Arc<dyn BackendDevice>,
     mem_heaps: Vec<MagmaHeap>,
+    address_space_properties: Option<MagmaAddressSpaceProperties>,
 }
 
 pub fn parse_enumerate_info(bytes: &[u8]) -> Result<MagmaEnumeratePhysicalDevicesInfo> {
@@ -161,14 +163,31 @@ impl PhysicalDevice {
 
     pub fn create_device(&self) -> Result<Device> {
         let mem_heaps = self.physical_device.get_memory_heaps()?;
+        let address_space_properties = self.physical_device.get_address_space_properties().ok();
         let device = self.physical_device.clone().create_device(&self.info)?;
-        Ok(Device { device, mem_heaps })
+        Ok(Device {
+            device,
+            mem_heaps,
+            address_space_properties,
+        })
     }
 }
 
 impl Device {
     fn validate_buffer_info(&self, info: &MagmaCreateBufferInfo) -> Result<MagmaCreateBufferInfo> {
-        if info.size == 0 {
+        if let Some(dedicated) = info.dedicated_create_info() {
+            if dedicated.width == 0
+                || dedicated.height == 0
+                || dedicated.layers == 0
+                || dedicated.drm_format == 0
+                || (dedicated.usage.bits() & !MagmaDedicatedUsageFlags::all().bits()) != 0
+            {
+                return Err(Error::InvalidArgs);
+            }
+            if !self.device.supports_dedicated_image_alloc() {
+                return Err(Error::Unimplemented);
+            }
+        } else if info.size == 0 {
             return Err(Error::InvalidArgs);
         }
         let raw_cache = info.cache_mode.bits();
@@ -225,13 +244,22 @@ impl Device {
         Ok(normalized)
     }
 
+    pub fn supports_cache_mode(&self, mode: MagmaCacheMode) -> bool {
+        self.mem_heaps
+            .iter()
+            .any(|h| h.is_cpu_visible() && h.supported_cache_modes.contains(mode))
+    }
+
     pub fn get_memory_budget(&self, heap_idx: u32) -> Result<MagmaHeapBudget> {
         self.device.get_memory_budget(heap_idx)
     }
 
     pub fn create_address_space(&self) -> Result<AddressSpace> {
         let address_space = self.device.clone().create_address_space()?;
-        Ok(AddressSpace::new(address_space))
+        Ok(AddressSpace::new(
+            address_space,
+            self.address_space_properties,
+        ))
     }
 
     pub fn create_queue(

@@ -138,6 +138,10 @@ pub trait GenericDevice {
         create_info: &MagmaCreateBufferInfo,
     ) -> Result<Arc<dyn BackendBuffer>>;
 
+    fn supports_dedicated_image_alloc(&self) -> bool {
+        false
+    }
+
     fn import(self: Arc<Self>, _info: MagmaImportBufferInfo) -> Result<Arc<dyn BackendBuffer>>;
 
     fn create_semaphore(
@@ -321,6 +325,10 @@ pub trait GenericSemaphore {
 pub trait GenericAddressSpace {
     fn as_vm_id(&self) -> Option<u32> {
         None
+    }
+
+    fn get_properties(&self) -> Result<Option<MagmaAddressSpaceProperties>> {
+        Ok(None)
     }
 
     fn map_buffer_gpu(

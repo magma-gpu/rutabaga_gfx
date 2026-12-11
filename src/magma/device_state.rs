@@ -19,9 +19,11 @@ use magma_gpu::magma::Queue;
 use magma_gpu::magma::Semaphore;
 use magma_gpu::util::Handle as MagmaGpuHandle;
 
+use crate::handle::RutabagaHandle;
 use crate::magma::object_table::ObjectTable;
 use crate::magma::thread::MagmaRingChannel;
 use crate::magma::thread::MagmaVirtioGpuThreadPool;
+use crate::rutabaga_gralloc::RutabagaGralloc;
 
 #[derive(Default)]
 struct RingSync {
@@ -39,9 +41,11 @@ struct RingSyncSlot {
 /// Shared state container for a Magma device context, accessible across all per-queue worker threads.
 pub struct MagmaDeviceState {
     pub physical_devices: Vec<PhysicalDevice>,
+    pub gralloc: Option<Arc<Mutex<RutabagaGralloc>>>,
     pub device: Mutex<Option<Arc<Device>>>,
     pub address_spaces: ObjectTable<u32, AddressSpace>,
     pub buffers: ObjectTable<u32, Buffer>,
+    pub external_handles: ObjectTable<u32, RutabagaHandle>,
     pub queues: ObjectTable<u32, Queue>,
     pub semaphores: ObjectTable<u32, Semaphore>,
     pub pending_queue_fences: Mutex<Map<u32, VecDeque<MagmaGpuHandle>>>,
@@ -57,13 +61,16 @@ unsafe impl Sync for MagmaDeviceState {}
 impl MagmaDeviceState {
     pub fn new(
         physical_devices: Vec<PhysicalDevice>,
+        gralloc: Option<Arc<Mutex<RutabagaGralloc>>>,
         pool: Weak<MagmaVirtioGpuThreadPool>,
     ) -> Self {
         Self {
             physical_devices,
+            gralloc,
             device: Mutex::new(None),
             address_spaces: ObjectTable::new(),
             buffers: ObjectTable::new(),
+            external_handles: ObjectTable::new(),
             queues: ObjectTable::new(),
             semaphores: ObjectTable::new(),
             pending_queue_fences: Mutex::new(Map::new()),
