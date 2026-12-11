@@ -8,6 +8,7 @@ use std::sync::Mutex;
 use crate::util::Handle as MagmaGpuHandle;
 use crate::util::MappedRegion;
 
+use crate::magma::defines::MagmaAddressSpaceProperties;
 use crate::magma::defines::MagmaMappedMemoryRange;
 use crate::magma::defines::MagmaMapping;
 use crate::magma::error::Error;
@@ -34,6 +35,10 @@ impl AddressSpace {
 
     pub fn inner(&self) -> &Arc<dyn BackendAddressSpace> {
         &self.address_space
+    }
+
+    pub fn get_properties(&self) -> Result<MagmaAddressSpaceProperties> {
+        Err(Error::Unimplemented)
     }
 
     pub fn map_buffer_gpu(

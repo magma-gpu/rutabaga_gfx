@@ -20,6 +20,7 @@ pub struct MagmaAdrenoDeviceInfo {
     pub chip_id: u64,
     pub gmem_size: u64,
     pub gmem_base: u64,
+    pub uche_trap_base: u64,
     pub gpu_id: u32,
     pub highest_bank_bit: u32,
     pub ubwc_swizzle: u32,

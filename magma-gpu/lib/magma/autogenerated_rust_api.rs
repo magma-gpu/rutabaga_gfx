@@ -102,6 +102,85 @@ impl MagmaCreateBufferInfo {
             ..Default::default()
         }
     }
+
+    pub fn image_create_info(&self) -> Option<&MagmaImageCreateInfo> {
+        self.get_extension::<MagmaImageCreateInfo>()
+    }
+
+    pub fn image_create_info_mut(&mut self) -> Option<&mut MagmaImageCreateInfo> {
+        unsafe { self.get_extension_mut::<MagmaImageCreateInfo>() }
+    }
+}
+
+impl MagmaImageCreateInfo {
+    pub fn new(
+        width: u32,
+        height: u32,
+        layers: u32,
+        drm_format: u32,
+        usage: MagmaImageUsageFlags,
+        modifier: u64,
+    ) -> MagmaImageCreateInfo {
+        MagmaImageCreateInfo {
+            header: MagmaStructureTypeHeader {
+                stype: MagmaStructureType::ImageCreateInfo as u32,
+                size: std::mem::size_of::<MagmaImageCreateInfo>() as u32,
+                p_next: 0,
+            },
+            width,
+            height,
+            layers,
+            drm_format,
+            usage,
+            modifier,
+            ..Default::default()
+        }
+    }
+}
+
+impl MagmaBufferProperties {
+    pub fn new(size: u64, cache_mode: MagmaCacheMode) -> MagmaBufferProperties {
+        MagmaBufferProperties {
+            header: MagmaStructureTypeHeader {
+                stype: MagmaStructureType::BufferProperties as u32,
+                size: std::mem::size_of::<MagmaBufferProperties>() as u32,
+                p_next: 0,
+            },
+            size,
+            cache_mode,
+            ..Default::default()
+        }
+    }
+
+    pub fn image_properties(&self) -> Option<&MagmaImageProperties> {
+        self.get_extension::<MagmaImageProperties>()
+    }
+
+    pub fn image_properties_mut(&mut self) -> Option<&mut MagmaImageProperties> {
+        unsafe { self.get_extension_mut::<MagmaImageProperties>() }
+    }
+}
+
+impl MagmaImageProperties {
+    pub fn new(
+        modifier: u64,
+        num_planes: u32,
+        strides: [u32; 4],
+        offsets: [u32; 4],
+    ) -> MagmaImageProperties {
+        MagmaImageProperties {
+            header: MagmaStructureTypeHeader {
+                stype: MagmaStructureType::ImageProperties as u32,
+                size: std::mem::size_of::<MagmaImageProperties>() as u32,
+                p_next: 0,
+            },
+            modifier,
+            num_planes,
+            strides,
+            offsets,
+            ..Default::default()
+        }
+    }
 }
 
 impl MagmaDeviceCreateInfo {
@@ -369,7 +448,7 @@ impl MagmaPhysicalDeviceInfo {
         bus_type: u32,
         vendor_id: MagmaVendorId,
         device_id: u16,
-        flags: u32,
+        flags: MagmaPhysicalDeviceFlags,
         pci_bus_info: MagmaPciBusInfo,
         queue_family_count: u32,
         queue_families: [MagmaQueueFamilyProperties; MAGMA_MAX_QUEUES],

@@ -203,11 +203,10 @@ impl<T: VirtioGpuTransport> GenericQueue for VirtioGpuQueue<T> {
             * (std::mem::size_of::<u32>() + std::mem::size_of::<u64>());
 
         let mut cmd = QueueSubmit {
-            header: MagmaCommandHeader {
-                opcode: MAGMA_OPCODE_QUEUE_SUBMIT,
-                size: (std::mem::size_of::<QueueSubmitHeader>() + dynamic_bytes) as u32,
-                p_next: 0,
-            },
+            header: MagmaCommandHeader::new(
+                MAGMA_OPCODE_QUEUE_SUBMIT,
+                (std::mem::size_of::<QueueSubmitHeader>() + dynamic_bytes) as u32,
+            ),
             queue: self.object_id,
             _pad0: 0,
             submit_info: wire_submit_info,

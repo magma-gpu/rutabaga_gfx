@@ -169,6 +169,7 @@ impl KgslPhysicalDevice {
             chip_id,
             gmem_size,
             gmem_base,
+            uche_trap_base: 0,
             gpu_id,
             highest_bank_bit,
             ubwc_swizzle,
