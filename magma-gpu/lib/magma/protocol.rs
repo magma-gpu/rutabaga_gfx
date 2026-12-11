@@ -12,47 +12,51 @@
 use bitflags::bitflags;
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout, TryFromBytes};
 
-pub const MAGMA_OPCODE_PHYSICAL_DEVICE_CREATE_DEVICE: u32 = 1;
-pub const MAGMA_OPCODE_DEVICE_GET_MEMORY_BUDGET: u32 = 2;
-pub const MAGMA_OPCODE_DEVICE_CREATE_BUFFER: u32 = 3;
-pub const MAGMA_OPCODE_DEVICE_CREATE_ADDRESS_SPACE: u32 = 4;
-pub const MAGMA_OPCODE_DEVICE_CREATE_QUEUE: u32 = 5;
-pub const MAGMA_OPCODE_DEVICE_RELEASE: u32 = 6;
-pub const MAGMA_OPCODE_PHYSICAL_DEVICE_RELEASE: u32 = 7;
-pub const MAGMA_OPCODE_BUFFER_RELEASE: u32 = 8;
-pub const MAGMA_OPCODE_QUEUE_RELEASE: u32 = 9;
-pub const MAGMA_OPCODE_ADDRESS_SPACE_RELEASE: u32 = 10;
-pub const MAGMA_OPCODE_VIRTIO_CREATE_RING: u32 = 11;
-pub const MAGMA_OPCODE_QUEUE_SUBMIT: u32 = 12;
-pub const MAGMA_OPCODE_DEVICE_CREATE_SEMAPHORE: u32 = 13;
-pub const MAGMA_OPCODE_SEMAPHORE_RELEASE: u32 = 14;
-pub const MAGMA_OPCODE_SEMAPHORE_SIGNAL: u32 = 15;
-pub const MAGMA_OPCODE_SEMAPHORE_TIMELINE_WAIT: u32 = 16;
-pub const MAGMA_OPCODE_SEMAPHORE_TIMELINE_SIGNAL: u32 = 17;
-pub const MAGMA_OPCODE_SEMAPHORE_TIMELINE_QUERY: u32 = 18;
-pub const MAGMA_OPCODE_QUEUE_CHECK_STATUS: u32 = 19;
-pub const MAGMA_OPCODE_VIRTIO_PING: u32 = 20;
-pub const MAGMA_OPCODE_VIRTIO_CREATE_FENCE: u32 = 21;
-pub const MAGMA_OPCODE_VIRTIO_IMPORT_BUFFER: u32 = 22;
-pub const MAGMA_OPCODE_SEMAPHORE_RESET: u32 = 23;
-pub const MAGMA_OPCODE_ADDRESS_SPACE_MAP_BUFFER: u32 = 24;
-pub const MAGMA_OPCODE_ADDRESS_SPACE_UNMAP_BUFFER: u32 = 25;
+pub const MAGMA_OPCODE_PHYSICAL_DEVICE_CREATE_DEVICE: u16 = 1;
+pub const MAGMA_OPCODE_DEVICE_GET_MEMORY_BUDGET: u16 = 2;
+pub const MAGMA_OPCODE_DEVICE_CREATE_BUFFER: u16 = 3;
+pub const MAGMA_OPCODE_DEVICE_CREATE_ADDRESS_SPACE: u16 = 4;
+pub const MAGMA_OPCODE_DEVICE_CREATE_QUEUE: u16 = 5;
+pub const MAGMA_OPCODE_DEVICE_RELEASE: u16 = 6;
+pub const MAGMA_OPCODE_PHYSICAL_DEVICE_RELEASE: u16 = 7;
+pub const MAGMA_OPCODE_BUFFER_RELEASE: u16 = 8;
+pub const MAGMA_OPCODE_QUEUE_RELEASE: u16 = 9;
+pub const MAGMA_OPCODE_ADDRESS_SPACE_RELEASE: u16 = 10;
+pub const MAGMA_OPCODE_VIRTIO_CREATE_RING: u16 = 11;
+pub const MAGMA_OPCODE_QUEUE_SUBMIT: u16 = 12;
+pub const MAGMA_OPCODE_DEVICE_CREATE_SEMAPHORE: u16 = 13;
+pub const MAGMA_OPCODE_SEMAPHORE_RELEASE: u16 = 14;
+pub const MAGMA_OPCODE_SEMAPHORE_SIGNAL: u16 = 15;
+pub const MAGMA_OPCODE_SEMAPHORE_TIMELINE_WAIT: u16 = 16;
+pub const MAGMA_OPCODE_SEMAPHORE_TIMELINE_SIGNAL: u16 = 17;
+pub const MAGMA_OPCODE_SEMAPHORE_TIMELINE_QUERY: u16 = 18;
+pub const MAGMA_OPCODE_QUEUE_CHECK_STATUS: u16 = 19;
+pub const MAGMA_OPCODE_VIRTIO_PING: u16 = 20;
+pub const MAGMA_OPCODE_VIRTIO_CREATE_FENCE: u16 = 21;
+pub const MAGMA_OPCODE_VIRTIO_IMPORT_BUFFER: u16 = 22;
+pub const MAGMA_OPCODE_SEMAPHORE_RESET: u16 = 23;
+pub const MAGMA_OPCODE_ADDRESS_SPACE_MAP_BUFFER: u16 = 24;
+pub const MAGMA_OPCODE_ADDRESS_SPACE_UNMAP_BUFFER: u16 = 25;
+pub const MAGMA_OPCODE_ADDRESS_SPACE_GET_PROPERTIES: u16 = 26;
+pub const MAGMA_OPCODE_BUFFER_GET_PROPERTIES: u16 = 27;
 
-pub const MAGMA_OPCODE_RESP_PHYSICAL_DEVICE_CREATE_DEVICE: u32 = 0x8000_0001;
-pub const MAGMA_OPCODE_RESP_DEVICE_GET_MEMORY_BUDGET: u32 = 0x8000_0002;
-pub const MAGMA_OPCODE_RESP_DEVICE_CREATE_BUFFER: u32 = 0x8000_0003;
-pub const MAGMA_OPCODE_RESP_DEVICE_CREATE_ADDRESS_SPACE: u32 = 0x8000_0004;
-pub const MAGMA_OPCODE_RESP_DEVICE_CREATE_QUEUE: u32 = 0x8000_0005;
-pub const MAGMA_OPCODE_RESP_QUEUE_SUBMIT: u32 = 0x8000_000c;
-pub const MAGMA_OPCODE_RESP_DEVICE_CREATE_SEMAPHORE: u32 = 0x8000_000d;
-pub const MAGMA_OPCODE_RESP_SEMAPHORE_SIGNAL: u32 = 0x8000_000f;
-pub const MAGMA_OPCODE_RESP_SEMAPHORE_TIMELINE_WAIT: u32 = 0x8000_0010;
-pub const MAGMA_OPCODE_RESP_SEMAPHORE_TIMELINE_SIGNAL: u32 = 0x8000_0011;
-pub const MAGMA_OPCODE_RESP_SEMAPHORE_TIMELINE_QUERY: u32 = 0x8000_0012;
-pub const MAGMA_OPCODE_RESP_QUEUE_CHECK_STATUS: u32 = 0x8000_0013;
-pub const MAGMA_OPCODE_RESP_SEMAPHORE_RESET: u32 = 0x8000_0017;
-pub const MAGMA_OPCODE_RESP_ADDRESS_SPACE_MAP_BUFFER: u32 = 0x8000_0018;
-pub const MAGMA_OPCODE_RESP_ADDRESS_SPACE_UNMAP_BUFFER: u32 = 0x8000_0019;
+pub const MAGMA_OPCODE_RESP_PHYSICAL_DEVICE_CREATE_DEVICE: u16 = 0x8001;
+pub const MAGMA_OPCODE_RESP_DEVICE_GET_MEMORY_BUDGET: u16 = 0x8002;
+pub const MAGMA_OPCODE_RESP_DEVICE_CREATE_BUFFER: u16 = 0x8003;
+pub const MAGMA_OPCODE_RESP_DEVICE_CREATE_ADDRESS_SPACE: u16 = 0x8004;
+pub const MAGMA_OPCODE_RESP_DEVICE_CREATE_QUEUE: u16 = 0x8005;
+pub const MAGMA_OPCODE_RESP_QUEUE_SUBMIT: u16 = 0x800c;
+pub const MAGMA_OPCODE_RESP_DEVICE_CREATE_SEMAPHORE: u16 = 0x800d;
+pub const MAGMA_OPCODE_RESP_SEMAPHORE_SIGNAL: u16 = 0x800f;
+pub const MAGMA_OPCODE_RESP_SEMAPHORE_TIMELINE_WAIT: u16 = 0x8010;
+pub const MAGMA_OPCODE_RESP_SEMAPHORE_TIMELINE_SIGNAL: u16 = 0x8011;
+pub const MAGMA_OPCODE_RESP_SEMAPHORE_TIMELINE_QUERY: u16 = 0x8012;
+pub const MAGMA_OPCODE_RESP_QUEUE_CHECK_STATUS: u16 = 0x8013;
+pub const MAGMA_OPCODE_RESP_SEMAPHORE_RESET: u16 = 0x8017;
+pub const MAGMA_OPCODE_RESP_ADDRESS_SPACE_MAP_BUFFER: u16 = 0x8018;
+pub const MAGMA_OPCODE_RESP_ADDRESS_SPACE_UNMAP_BUFFER: u16 = 0x8019;
+pub const MAGMA_OPCODE_RESP_ADDRESS_SPACE_GET_PROPERTIES: u16 = 0x801a;
+pub const MAGMA_OPCODE_RESP_BUFFER_GET_PROPERTIES: u16 = 0x801b;
 
 pub const MAGMA_MAX_MEMORY_HEAPS: usize = 32;
 pub const MAGMA_MAX_QUEUES: usize = 16;
@@ -187,6 +191,33 @@ bitflags! {
     Copy, Clone, Default, Debug, PartialEq, Eq, IntoBytes, FromBytes, Immutable, KnownLayout,
 )]
 #[repr(transparent)]
+pub struct MagmaPhysicalDeviceFlags(u32);
+bitflags! {
+    impl MagmaPhysicalDeviceFlags: u32 {
+        const DynamicAddressSpace = 1;
+        const ImageAlloc = 2;
+    }
+}
+
+#[derive(
+    Copy, Clone, Default, Debug, PartialEq, Eq, IntoBytes, FromBytes, Immutable, KnownLayout,
+)]
+#[repr(transparent)]
+pub struct MagmaImageUsageFlags(u32);
+bitflags! {
+    impl MagmaImageUsageFlags: u32 {
+        const Render = 1;
+        const Sampled = 2;
+        const Linear = 4;
+        const CpuRead = 8;
+        const CpuWrite = 16;
+    }
+}
+
+#[derive(
+    Copy, Clone, Default, Debug, PartialEq, Eq, IntoBytes, FromBytes, Immutable, KnownLayout,
+)]
+#[repr(transparent)]
 pub struct MagmaSyncCapability(u32);
 bitflags! {
     impl MagmaSyncCapability: u32 {
@@ -303,6 +334,9 @@ pub struct MagmaQueueFamilyProperties {
 }
 
 pub const MAGMA_STRUCTURE_TYPE_CREATE_BUFFER_INFO: u32 = 1;
+pub const MAGMA_STRUCTURE_TYPE_IMAGE_CREATE_INFO: u32 = 23;
+pub const MAGMA_STRUCTURE_TYPE_BUFFER_PROPERTIES: u32 = 24;
+pub const MAGMA_STRUCTURE_TYPE_IMAGE_PROPERTIES: u32 = 25;
 pub const MAGMA_STRUCTURE_TYPE_DEVICE_CREATE_INFO: u32 = 2;
 pub const MAGMA_STRUCTURE_TYPE_SUBMIT_SYNC_INFO: u32 = 3;
 pub const MAGMA_STRUCTURE_TYPE_SUBMIT_INFO: u32 = 4;
@@ -328,6 +362,9 @@ pub const MAGMA_STRUCTURE_TYPE_FUCHSIA_ENUMERATE_INFO: u32 = 20;
 #[repr(u32)]
 pub enum MagmaStructureType {
     CreateBufferInfo = 1,
+    ImageCreateInfo = 23,
+    BufferProperties = 24,
+    ImageProperties = 25,
     DeviceCreateInfo = 2,
     SubmitSyncInfo = 3,
     SubmitInfo = 4,
@@ -452,6 +489,74 @@ unsafe impl MagmaTaggedStructure for MagmaCreateBufferInfo {
         &mut self.header
     }
 }
+#[derive(Debug, Default, Clone, Copy, TryFromBytes, IntoBytes, Immutable)]
+#[repr(C)]
+pub struct MagmaImageCreateInfo {
+    pub header: MagmaStructureTypeHeader,
+    pub width: u32,
+    pub height: u32,
+    pub layers: u32,
+    pub drm_format: u32,
+    pub usage: MagmaImageUsageFlags,
+    pub _pad0: u32,
+    pub modifier: u64,
+}
+
+unsafe impl MagmaTaggedStructure for MagmaImageCreateInfo {
+    const STRUCTURE_TYPE: MagmaStructureType = MagmaStructureType::ImageCreateInfo;
+
+    fn header(&self) -> &MagmaStructureTypeHeader {
+        &self.header
+    }
+
+    fn header_mut(&mut self) -> &mut MagmaStructureTypeHeader {
+        &mut self.header
+    }
+}
+unsafe impl MagmaExtends<MagmaCreateBufferInfo> for MagmaImageCreateInfo {}
+#[derive(Debug, Default, Clone, Copy, TryFromBytes, IntoBytes, Immutable)]
+#[repr(C)]
+pub struct MagmaBufferProperties {
+    pub header: MagmaStructureTypeHeader,
+    pub size: u64,
+    pub cache_mode: MagmaCacheMode,
+    pub _padding: u32,
+}
+
+unsafe impl MagmaTaggedStructure for MagmaBufferProperties {
+    const STRUCTURE_TYPE: MagmaStructureType = MagmaStructureType::BufferProperties;
+
+    fn header(&self) -> &MagmaStructureTypeHeader {
+        &self.header
+    }
+
+    fn header_mut(&mut self) -> &mut MagmaStructureTypeHeader {
+        &mut self.header
+    }
+}
+#[derive(Debug, Default, Clone, Copy, TryFromBytes, IntoBytes, Immutable)]
+#[repr(C)]
+pub struct MagmaImageProperties {
+    pub header: MagmaStructureTypeHeader,
+    pub modifier: u64,
+    pub num_planes: u32,
+    pub strides: [u32; 4],
+    pub offsets: [u32; 4],
+    pub _padding: u32,
+}
+
+unsafe impl MagmaTaggedStructure for MagmaImageProperties {
+    const STRUCTURE_TYPE: MagmaStructureType = MagmaStructureType::ImageProperties;
+
+    fn header(&self) -> &MagmaStructureTypeHeader {
+        &self.header
+    }
+
+    fn header_mut(&mut self) -> &mut MagmaStructureTypeHeader {
+        &mut self.header
+    }
+}
+unsafe impl MagmaExtends<MagmaBufferProperties> for MagmaImageProperties {}
 #[derive(Debug, Default, Clone, Copy, TryFromBytes, IntoBytes, Immutable)]
 #[repr(C)]
 pub struct MagmaDeviceCreateInfo {
@@ -735,7 +840,7 @@ pub struct MagmaPhysicalDeviceInfo {
     pub bus_type: u32,
     pub vendor_id: MagmaVendorId,
     pub device_id: u16,
-    pub flags: u32,
+    pub flags: MagmaPhysicalDeviceFlags,
     pub pci_bus_info: MagmaPciBusInfo,
     pub queue_family_count: u32,
     pub queue_families: [MagmaQueueFamilyProperties; MAGMA_MAX_QUEUES],
@@ -869,12 +974,7 @@ unsafe impl MagmaTaggedStructure for MagmaVirtioSeqnoInfo {
         &mut self.header
     }
 }
-unsafe impl MagmaExtends<QueueSubmit> for MagmaVirtioSeqnoInfo {}
-unsafe impl MagmaExtends<BufferRelease> for MagmaVirtioSeqnoInfo {}
-unsafe impl MagmaExtends<SemaphoreRelease> for MagmaVirtioSeqnoInfo {}
-unsafe impl MagmaExtends<SemaphoreReset> for MagmaVirtioSeqnoInfo {}
-unsafe impl MagmaExtends<SemaphoreSignal> for MagmaVirtioSeqnoInfo {}
-unsafe impl MagmaExtends<SemaphoreTimelineSignal> for MagmaVirtioSeqnoInfo {}
+unsafe impl MagmaExtends<MagmaCommandHeader> for MagmaVirtioSeqnoInfo {}
 #[derive(Debug, Default, Clone, Copy, TryFromBytes, IntoBytes, Immutable)]
 #[repr(C)]
 pub struct MagmaEnumeratePhysicalDevicesInfo {
@@ -921,6 +1021,9 @@ unsafe impl MagmaExtends<MagmaEnumeratePhysicalDevicesInfo> for MagmaFuchsiaEnum
 #[derive(Debug)]
 pub enum MagmaExtensibleStruct {
     CreateBufferInfo(MagmaCreateBufferInfo),
+    ImageCreateInfo(MagmaImageCreateInfo),
+    BufferProperties(MagmaBufferProperties),
+    ImageProperties(MagmaImageProperties),
     DeviceCreateInfo(MagmaDeviceCreateInfo),
     WireSubmitSyncInfo(MagmaWireSubmitSyncInfo),
     WireSubmitInfo(MagmaWireSubmitInfo),
@@ -943,12 +1046,54 @@ pub enum MagmaExtensibleStruct {
     FuchsiaEnumerateInfo(MagmaFuchsiaEnumerateInfo),
 }
 
+pub const MAGMA_COMMAND_FLAG_GENERATE_REPLY: u16 = 1 << 0;
+
 #[repr(C, align(8))]
 #[derive(Debug, Default, Copy, Clone, FromBytes, IntoBytes, Immutable)]
 pub struct MagmaCommandHeader {
-    pub opcode: u32,
+    pub opcode: u16,
+    pub flags: u16,
     pub size: u32,
     pub p_next: u64,
+}
+
+impl MagmaCommandHeader {
+    pub const fn new(opcode: u16, size: u32) -> Self {
+        Self {
+            opcode,
+            flags: 0,
+            size,
+            p_next: 0,
+        }
+    }
+
+    pub const fn with_flags(opcode: u16, flags: u16, size: u32) -> Self {
+        Self {
+            opcode,
+            flags,
+            size,
+            p_next: 0,
+        }
+    }
+}
+
+impl MagmaCommandHeader {
+    /// Append an extension structure to the end of the command header's `p_next` chain.
+    ///
+    /// # Safety
+    /// `next` must point to a valid extensible structure whose memory remains valid
+    /// while the chain is referenced.
+    pub unsafe fn push_next<T: MagmaTaggedStructure + MagmaExtends<Self>>(&mut self, next: &mut T) {
+        if self.p_next == 0 {
+            self.p_next = (next.header_mut() as *mut MagmaStructureTypeHeader) as usize as u64;
+        } else {
+            let mut curr = self.p_next as usize as *mut MagmaStructureTypeHeader;
+            while ((*curr).p_next as usize) != 0 {
+                curr = ((*curr).p_next as usize) as *mut MagmaStructureTypeHeader;
+            }
+            (*curr).p_next = (next.header_mut() as *mut MagmaStructureTypeHeader) as usize as u64;
+        }
+    }
 }
 
 /// Trait implemented by wire command structs supporting a `p_next` extension chain.
@@ -964,22 +1109,24 @@ pub unsafe trait MagmaExtensibleCommand {
     /// # Safety
     /// `next` must point to a valid extensible structure whose memory remains valid
     /// while the chain is referenced.
-    unsafe fn push_next<T: MagmaTaggedStructure + MagmaExtends<Self>>(&mut self, next: &mut T)
-    where
+    unsafe fn push_next<T: MagmaTaggedStructure + MagmaExtends<MagmaCommandHeader>>(
+        &mut self,
+        next: &mut T,
+    ) where
         Self: Sized,
     {
-        if self.header().p_next == 0 {
-            self.header_mut().p_next =
-                (next.header_mut() as *mut MagmaStructureTypeHeader) as usize as u64;
-        } else {
-            let mut curr = self.header().p_next as usize as *mut MagmaStructureTypeHeader;
-            while ((*curr).p_next as usize) != 0 {
-                curr = ((*curr).p_next as usize) as *mut MagmaStructureTypeHeader;
-            }
-            (*curr).p_next = (next.header_mut() as *mut MagmaStructureTypeHeader) as usize as u64;
-        }
+        self.header_mut().push_next(next);
     }
 }
+
+/// Trait implemented by wire request commands that can produce a reply.
+pub trait MagmaCommandReply: MagmaExtensibleCommand {
+    type Resp: TryFromBytes;
+    const RESP_OPCODE: u16;
+}
+
+/// Marker trait implemented by wire request commands that may be sent without a reply.
+pub trait MagmaAsyncCommand {}
 
 #[repr(C)]
 #[derive(Debug, Default, Copy, Clone, TryFromBytes, IntoBytes, Immutable)]
@@ -999,10 +1146,19 @@ unsafe impl MagmaExtensibleCommand for PhysicalDeviceCreateDevice {
     }
 }
 
+impl MagmaAsyncCommand for PhysicalDeviceCreateDevice {}
+
 #[repr(C)]
 #[derive(Debug, Default, Copy, Clone, TryFromBytes, IntoBytes, Immutable)]
 pub struct PhysicalDeviceCreateDeviceResp {
     pub header: MagmaCommandHeader,
+    pub status: MagmaStatus,
+    pub _padding: u32,
+}
+
+impl MagmaCommandReply for PhysicalDeviceCreateDevice {
+    type Resp = PhysicalDeviceCreateDeviceResp;
+    const RESP_OPCODE: u16 = MAGMA_OPCODE_RESP_PHYSICAL_DEVICE_CREATE_DEVICE;
 }
 
 #[repr(C)]
@@ -1027,7 +1183,14 @@ unsafe impl MagmaExtensibleCommand for DeviceGetMemoryBudget {
 #[derive(Debug, Default, Copy, Clone, TryFromBytes, IntoBytes, Immutable)]
 pub struct DeviceGetMemoryBudgetResp {
     pub header: MagmaCommandHeader,
+    pub status: MagmaStatus,
+    pub _pad0: u32,
     pub budget: MagmaHeapBudget,
+}
+
+impl MagmaCommandReply for DeviceGetMemoryBudget {
+    type Resp = DeviceGetMemoryBudgetResp;
+    const RESP_OPCODE: u16 = MAGMA_OPCODE_RESP_DEVICE_GET_MEMORY_BUDGET;
 }
 
 #[repr(C)]
@@ -1051,10 +1214,19 @@ unsafe impl MagmaExtensibleCommand for DeviceCreateBuffer {
     }
 }
 
+impl MagmaAsyncCommand for DeviceCreateBuffer {}
+
 #[repr(C)]
 #[derive(Debug, Default, Copy, Clone, TryFromBytes, IntoBytes, Immutable)]
 pub struct DeviceCreateBufferResp {
     pub header: MagmaCommandHeader,
+    pub status: MagmaStatus,
+    pub _padding: u32,
+}
+
+impl MagmaCommandReply for DeviceCreateBuffer {
+    type Resp = DeviceCreateBufferResp;
+    const RESP_OPCODE: u16 = MAGMA_OPCODE_RESP_DEVICE_CREATE_BUFFER;
 }
 
 #[repr(C)]
@@ -1075,10 +1247,19 @@ unsafe impl MagmaExtensibleCommand for DeviceCreateAddressSpace {
     }
 }
 
+impl MagmaAsyncCommand for DeviceCreateAddressSpace {}
+
 #[repr(C)]
 #[derive(Debug, Default, Copy, Clone, TryFromBytes, IntoBytes, Immutable)]
 pub struct DeviceCreateAddressSpaceResp {
     pub header: MagmaCommandHeader,
+    pub status: MagmaStatus,
+    pub _padding: u32,
+}
+
+impl MagmaCommandReply for DeviceCreateAddressSpace {
+    type Resp = DeviceCreateAddressSpaceResp;
+    const RESP_OPCODE: u16 = MAGMA_OPCODE_RESP_DEVICE_CREATE_ADDRESS_SPACE;
 }
 
 #[repr(C)]
@@ -1102,10 +1283,19 @@ unsafe impl MagmaExtensibleCommand for DeviceCreateQueue {
     }
 }
 
+impl MagmaAsyncCommand for DeviceCreateQueue {}
+
 #[repr(C)]
 #[derive(Debug, Default, Copy, Clone, TryFromBytes, IntoBytes, Immutable)]
 pub struct DeviceCreateQueueResp {
     pub header: MagmaCommandHeader,
+    pub status: MagmaStatus,
+    pub _padding: u32,
+}
+
+impl MagmaCommandReply for DeviceCreateQueue {
+    type Resp = DeviceCreateQueueResp;
+    const RESP_OPCODE: u16 = MAGMA_OPCODE_RESP_DEVICE_CREATE_QUEUE;
 }
 
 #[repr(C)]
@@ -1126,6 +1316,8 @@ unsafe impl MagmaExtensibleCommand for DeviceRelease {
     }
 }
 
+impl MagmaAsyncCommand for DeviceRelease {}
+
 #[repr(C)]
 #[derive(Debug, Default, Copy, Clone, TryFromBytes, IntoBytes, Immutable)]
 pub struct PhysicalDeviceRelease {
@@ -1143,6 +1335,8 @@ unsafe impl MagmaExtensibleCommand for PhysicalDeviceRelease {
         &mut self.header
     }
 }
+
+impl MagmaAsyncCommand for PhysicalDeviceRelease {}
 
 #[repr(C)]
 #[derive(Debug, Default, Copy, Clone, TryFromBytes, IntoBytes, Immutable)]
@@ -1162,6 +1356,8 @@ unsafe impl MagmaExtensibleCommand for BufferRelease {
     }
 }
 
+impl MagmaAsyncCommand for BufferRelease {}
+
 #[repr(C)]
 #[derive(Debug, Default, Copy, Clone, TryFromBytes, IntoBytes, Immutable)]
 pub struct QueueRelease {
@@ -1179,6 +1375,8 @@ unsafe impl MagmaExtensibleCommand for QueueRelease {
         &mut self.header
     }
 }
+
+impl MagmaAsyncCommand for QueueRelease {}
 
 #[repr(C)]
 #[derive(Debug, Default, Copy, Clone, TryFromBytes, IntoBytes, Immutable)]
@@ -1198,6 +1396,8 @@ unsafe impl MagmaExtensibleCommand for AddressSpaceRelease {
     }
 }
 
+impl MagmaAsyncCommand for AddressSpaceRelease {}
+
 #[repr(C)]
 #[derive(Debug, Default, Copy, Clone, TryFromBytes, IntoBytes, Immutable)]
 pub struct VirtioCreateRing {
@@ -1215,6 +1415,8 @@ unsafe impl MagmaExtensibleCommand for VirtioCreateRing {
         &mut self.header
     }
 }
+
+impl MagmaAsyncCommand for VirtioCreateRing {}
 
 #[repr(C)]
 #[derive(Debug, Default, Copy, Clone, TryFromBytes, IntoBytes, Immutable)]
@@ -1243,10 +1445,19 @@ unsafe impl MagmaExtensibleCommand for QueueSubmit {
     }
 }
 
+impl MagmaAsyncCommand for QueueSubmit {}
+
 #[repr(C)]
 #[derive(Debug, Default, Copy, Clone, TryFromBytes, IntoBytes, Immutable)]
 pub struct QueueSubmitResp {
     pub header: MagmaCommandHeader,
+    pub status: MagmaStatus,
+    pub _padding: u32,
+}
+
+impl MagmaCommandReply for QueueSubmit {
+    type Resp = QueueSubmitResp;
+    const RESP_OPCODE: u16 = MAGMA_OPCODE_RESP_QUEUE_SUBMIT;
 }
 
 #[repr(C)]
@@ -1270,10 +1481,19 @@ unsafe impl MagmaExtensibleCommand for DeviceCreateSemaphore {
     }
 }
 
+impl MagmaAsyncCommand for DeviceCreateSemaphore {}
+
 #[repr(C)]
 #[derive(Debug, Default, Copy, Clone, TryFromBytes, IntoBytes, Immutable)]
 pub struct DeviceCreateSemaphoreResp {
     pub header: MagmaCommandHeader,
+    pub status: MagmaStatus,
+    pub _padding: u32,
+}
+
+impl MagmaCommandReply for DeviceCreateSemaphore {
+    type Resp = DeviceCreateSemaphoreResp;
+    const RESP_OPCODE: u16 = MAGMA_OPCODE_RESP_DEVICE_CREATE_SEMAPHORE;
 }
 
 #[repr(C)]
@@ -1294,6 +1514,8 @@ unsafe impl MagmaExtensibleCommand for SemaphoreRelease {
     }
 }
 
+impl MagmaAsyncCommand for SemaphoreRelease {}
+
 #[repr(C)]
 #[derive(Debug, Default, Copy, Clone, TryFromBytes, IntoBytes, Immutable)]
 pub struct SemaphoreSignal {
@@ -1312,10 +1534,19 @@ unsafe impl MagmaExtensibleCommand for SemaphoreSignal {
     }
 }
 
+impl MagmaAsyncCommand for SemaphoreSignal {}
+
 #[repr(C)]
 #[derive(Debug, Default, Copy, Clone, TryFromBytes, IntoBytes, Immutable)]
 pub struct SemaphoreSignalResp {
     pub header: MagmaCommandHeader,
+    pub status: MagmaStatus,
+    pub _padding: u32,
+}
+
+impl MagmaCommandReply for SemaphoreSignal {
+    type Resp = SemaphoreSignalResp;
+    const RESP_OPCODE: u16 = MAGMA_OPCODE_RESP_SEMAPHORE_SIGNAL;
 }
 
 #[repr(C)]
@@ -1344,6 +1575,13 @@ unsafe impl MagmaExtensibleCommand for SemaphoreTimelineWait {
 #[derive(Debug, Default, Copy, Clone, TryFromBytes, IntoBytes, Immutable)]
 pub struct SemaphoreTimelineWaitResp {
     pub header: MagmaCommandHeader,
+    pub status: MagmaStatus,
+    pub _padding: u32,
+}
+
+impl MagmaCommandReply for SemaphoreTimelineWait {
+    type Resp = SemaphoreTimelineWaitResp;
+    const RESP_OPCODE: u16 = MAGMA_OPCODE_RESP_SEMAPHORE_TIMELINE_WAIT;
 }
 
 #[repr(C)]
@@ -1365,10 +1603,19 @@ unsafe impl MagmaExtensibleCommand for SemaphoreTimelineSignal {
     }
 }
 
+impl MagmaAsyncCommand for SemaphoreTimelineSignal {}
+
 #[repr(C)]
 #[derive(Debug, Default, Copy, Clone, TryFromBytes, IntoBytes, Immutable)]
 pub struct SemaphoreTimelineSignalResp {
     pub header: MagmaCommandHeader,
+    pub status: MagmaStatus,
+    pub _padding: u32,
+}
+
+impl MagmaCommandReply for SemaphoreTimelineSignal {
+    type Resp = SemaphoreTimelineSignalResp;
+    const RESP_OPCODE: u16 = MAGMA_OPCODE_RESP_SEMAPHORE_TIMELINE_SIGNAL;
 }
 
 #[repr(C)]
@@ -1393,7 +1640,14 @@ unsafe impl MagmaExtensibleCommand for SemaphoreTimelineQuery {
 #[derive(Debug, Default, Copy, Clone, TryFromBytes, IntoBytes, Immutable)]
 pub struct SemaphoreTimelineQueryResp {
     pub header: MagmaCommandHeader,
+    pub status: MagmaStatus,
+    pub _pad0: u32,
     pub point_out: u64,
+}
+
+impl MagmaCommandReply for SemaphoreTimelineQuery {
+    type Resp = SemaphoreTimelineQueryResp;
+    const RESP_OPCODE: u16 = MAGMA_OPCODE_RESP_SEMAPHORE_TIMELINE_QUERY;
 }
 
 #[repr(C)]
@@ -1418,6 +1672,13 @@ unsafe impl MagmaExtensibleCommand for QueueCheckStatus {
 #[derive(Debug, Default, Copy, Clone, TryFromBytes, IntoBytes, Immutable)]
 pub struct QueueCheckStatusResp {
     pub header: MagmaCommandHeader,
+    pub status: MagmaStatus,
+    pub _padding: u32,
+}
+
+impl MagmaCommandReply for QueueCheckStatus {
+    type Resp = QueueCheckStatusResp;
+    const RESP_OPCODE: u16 = MAGMA_OPCODE_RESP_QUEUE_CHECK_STATUS;
 }
 
 #[repr(C)]
@@ -1438,6 +1699,8 @@ unsafe impl MagmaExtensibleCommand for VirtioPing {
     }
 }
 
+impl MagmaAsyncCommand for VirtioPing {}
+
 #[repr(C)]
 #[derive(Debug, Default, Copy, Clone, TryFromBytes, IntoBytes, Immutable)]
 pub struct VirtioCreateFence {
@@ -1456,6 +1719,8 @@ unsafe impl MagmaExtensibleCommand for VirtioCreateFence {
         &mut self.header
     }
 }
+
+impl MagmaAsyncCommand for VirtioCreateFence {}
 
 #[repr(C)]
 #[derive(Debug, Default, Copy, Clone, TryFromBytes, IntoBytes, Immutable)]
@@ -1478,6 +1743,8 @@ unsafe impl MagmaExtensibleCommand for VirtioImportBuffer {
     }
 }
 
+impl MagmaAsyncCommand for VirtioImportBuffer {}
+
 #[repr(C)]
 #[derive(Debug, Default, Copy, Clone, TryFromBytes, IntoBytes, Immutable)]
 pub struct SemaphoreReset {
@@ -1496,10 +1763,19 @@ unsafe impl MagmaExtensibleCommand for SemaphoreReset {
     }
 }
 
+impl MagmaAsyncCommand for SemaphoreReset {}
+
 #[repr(C)]
 #[derive(Debug, Default, Copy, Clone, TryFromBytes, IntoBytes, Immutable)]
 pub struct SemaphoreResetResp {
     pub header: MagmaCommandHeader,
+    pub status: MagmaStatus,
+    pub _padding: u32,
+}
+
+impl MagmaCommandReply for SemaphoreReset {
+    type Resp = SemaphoreResetResp;
+    const RESP_OPCODE: u16 = MAGMA_OPCODE_RESP_SEMAPHORE_RESET;
 }
 
 #[repr(C)]
@@ -1524,10 +1800,19 @@ unsafe impl MagmaExtensibleCommand for AddressSpaceMapBuffer {
     }
 }
 
+impl MagmaAsyncCommand for AddressSpaceMapBuffer {}
+
 #[repr(C)]
 #[derive(Debug, Default, Copy, Clone, TryFromBytes, IntoBytes, Immutable)]
 pub struct AddressSpaceMapBufferResp {
     pub header: MagmaCommandHeader,
+    pub status: MagmaStatus,
+    pub _padding: u32,
+}
+
+impl MagmaCommandReply for AddressSpaceMapBuffer {
+    type Resp = AddressSpaceMapBufferResp;
+    const RESP_OPCODE: u16 = MAGMA_OPCODE_RESP_ADDRESS_SPACE_MAP_BUFFER;
 }
 
 #[repr(C)]
@@ -1550,10 +1835,83 @@ unsafe impl MagmaExtensibleCommand for AddressSpaceUnmapBuffer {
     }
 }
 
+impl MagmaAsyncCommand for AddressSpaceUnmapBuffer {}
+
 #[repr(C)]
 #[derive(Debug, Default, Copy, Clone, TryFromBytes, IntoBytes, Immutable)]
 pub struct AddressSpaceUnmapBufferResp {
     pub header: MagmaCommandHeader,
+    pub status: MagmaStatus,
+    pub _padding: u32,
+}
+
+impl MagmaCommandReply for AddressSpaceUnmapBuffer {
+    type Resp = AddressSpaceUnmapBufferResp;
+    const RESP_OPCODE: u16 = MAGMA_OPCODE_RESP_ADDRESS_SPACE_UNMAP_BUFFER;
+}
+
+#[repr(C)]
+#[derive(Debug, Default, Copy, Clone, TryFromBytes, IntoBytes, Immutable)]
+pub struct AddressSpaceGetProperties {
+    pub header: MagmaCommandHeader,
+    pub address_space: u32,
+    pub _padding: u32,
+}
+
+unsafe impl MagmaExtensibleCommand for AddressSpaceGetProperties {
+    fn header(&self) -> &MagmaCommandHeader {
+        &self.header
+    }
+
+    fn header_mut(&mut self) -> &mut MagmaCommandHeader {
+        &mut self.header
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Default, Copy, Clone, TryFromBytes, IntoBytes, Immutable)]
+pub struct AddressSpaceGetPropertiesResp {
+    pub header: MagmaCommandHeader,
+    pub status: MagmaStatus,
+    pub _pad0: u32,
+    pub properties: MagmaAddressSpaceProperties,
+}
+
+impl MagmaCommandReply for AddressSpaceGetProperties {
+    type Resp = AddressSpaceGetPropertiesResp;
+    const RESP_OPCODE: u16 = MAGMA_OPCODE_RESP_ADDRESS_SPACE_GET_PROPERTIES;
+}
+
+#[repr(C)]
+#[derive(Debug, Default, Copy, Clone, TryFromBytes, IntoBytes, Immutable)]
+pub struct BufferGetProperties {
+    pub header: MagmaCommandHeader,
+    pub buffer: u32,
+    pub _padding: u32,
+}
+
+unsafe impl MagmaExtensibleCommand for BufferGetProperties {
+    fn header(&self) -> &MagmaCommandHeader {
+        &self.header
+    }
+
+    fn header_mut(&mut self) -> &mut MagmaCommandHeader {
+        &mut self.header
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Default, Copy, Clone, TryFromBytes, IntoBytes, Immutable)]
+pub struct BufferGetPropertiesResp {
+    pub header: MagmaCommandHeader,
+    pub status: MagmaStatus,
+    pub _pad0: u32,
+    pub properties: MagmaBufferProperties,
+}
+
+impl MagmaCommandReply for BufferGetProperties {
+    type Resp = BufferGetPropertiesResp;
+    const RESP_OPCODE: u16 = MAGMA_OPCODE_RESP_BUFFER_GET_PROPERTIES;
 }
 
 #[allow(clippy::large_enum_variant)]
@@ -1584,6 +1942,8 @@ pub enum MagmaProtocol {
     SemaphoreReset(SemaphoreReset),
     AddressSpaceMapBuffer(AddressSpaceMapBuffer),
     AddressSpaceUnmapBuffer(AddressSpaceUnmapBuffer),
+    AddressSpaceGetProperties(AddressSpaceGetProperties),
+    BufferGetProperties(BufferGetProperties),
 
     PhysicalDeviceCreateDeviceResp(PhysicalDeviceCreateDeviceResp),
     DeviceGetMemoryBudgetResp(DeviceGetMemoryBudgetResp),
@@ -1600,6 +1960,8 @@ pub enum MagmaProtocol {
     SemaphoreResetResp(SemaphoreResetResp),
     AddressSpaceMapBufferResp(AddressSpaceMapBufferResp),
     AddressSpaceUnmapBufferResp(AddressSpaceUnmapBufferResp),
+    AddressSpaceGetPropertiesResp(AddressSpaceGetPropertiesResp),
+    BufferGetPropertiesResp(BufferGetPropertiesResp),
 }
 
 impl MagmaProtocol {
@@ -1630,6 +1992,8 @@ impl MagmaProtocol {
             MagmaProtocol::SemaphoreReset(cmd) => &cmd.header,
             MagmaProtocol::AddressSpaceMapBuffer(cmd) => &cmd.header,
             MagmaProtocol::AddressSpaceUnmapBuffer(cmd) => &cmd.header,
+            MagmaProtocol::AddressSpaceGetProperties(cmd) => &cmd.header,
+            MagmaProtocol::BufferGetProperties(cmd) => &cmd.header,
             MagmaProtocol::PhysicalDeviceCreateDeviceResp(cmd) => &cmd.header,
             MagmaProtocol::DeviceGetMemoryBudgetResp(cmd) => &cmd.header,
             MagmaProtocol::DeviceCreateBufferResp(cmd) => &cmd.header,
@@ -1645,6 +2009,47 @@ impl MagmaProtocol {
             MagmaProtocol::SemaphoreResetResp(cmd) => &cmd.header,
             MagmaProtocol::AddressSpaceMapBufferResp(cmd) => &cmd.header,
             MagmaProtocol::AddressSpaceUnmapBufferResp(cmd) => &cmd.header,
+            MagmaProtocol::AddressSpaceGetPropertiesResp(cmd) => &cmd.header,
+            MagmaProtocol::BufferGetPropertiesResp(cmd) => &cmd.header,
         }
+    }
+
+    pub fn wants_reply(&self) -> bool {
+        (self.header().flags & MAGMA_COMMAND_FLAG_GENERATE_REPLY) != 0
+    }
+
+    pub fn supports_reply(&self) -> bool {
+        matches!(
+            self,
+            MagmaProtocol::PhysicalDeviceCreateDevice(_)
+                | MagmaProtocol::DeviceGetMemoryBudget(_)
+                | MagmaProtocol::DeviceCreateBuffer(_)
+                | MagmaProtocol::DeviceCreateAddressSpace(_)
+                | MagmaProtocol::DeviceCreateQueue(_)
+                | MagmaProtocol::QueueSubmit(_)
+                | MagmaProtocol::DeviceCreateSemaphore(_)
+                | MagmaProtocol::SemaphoreSignal(_)
+                | MagmaProtocol::SemaphoreTimelineWait(_)
+                | MagmaProtocol::SemaphoreTimelineSignal(_)
+                | MagmaProtocol::SemaphoreTimelineQuery(_)
+                | MagmaProtocol::QueueCheckStatus(_)
+                | MagmaProtocol::SemaphoreReset(_)
+                | MagmaProtocol::AddressSpaceMapBuffer(_)
+                | MagmaProtocol::AddressSpaceUnmapBuffer(_)
+                | MagmaProtocol::AddressSpaceGetProperties(_)
+                | MagmaProtocol::BufferGetProperties(_)
+        )
+    }
+
+    pub fn requires_reply(&self) -> bool {
+        matches!(
+            self,
+            MagmaProtocol::DeviceGetMemoryBudget(_)
+                | MagmaProtocol::SemaphoreTimelineWait(_)
+                | MagmaProtocol::SemaphoreTimelineQuery(_)
+                | MagmaProtocol::QueueCheckStatus(_)
+                | MagmaProtocol::AddressSpaceGetProperties(_)
+                | MagmaProtocol::BufferGetProperties(_)
+        )
     }
 }

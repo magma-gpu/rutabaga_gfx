@@ -50,6 +50,21 @@ impl<W: std::io::Write> Encoder<W> {
                     ext.header.p_next = if next != 0 { 1 } else { 0 };
                     self.write_bytes(zerocopy::IntoBytes::as_bytes(&ext))?;
                 }
+                MAGMA_STRUCTURE_TYPE_IMAGE_CREATE_INFO => {
+                    let mut ext = unsafe { *(curr as *const MagmaImageCreateInfo) };
+                    ext.header.p_next = if next != 0 { 1 } else { 0 };
+                    self.write_bytes(zerocopy::IntoBytes::as_bytes(&ext))?;
+                }
+                MAGMA_STRUCTURE_TYPE_BUFFER_PROPERTIES => {
+                    let mut ext = unsafe { *(curr as *const MagmaBufferProperties) };
+                    ext.header.p_next = if next != 0 { 1 } else { 0 };
+                    self.write_bytes(zerocopy::IntoBytes::as_bytes(&ext))?;
+                }
+                MAGMA_STRUCTURE_TYPE_IMAGE_PROPERTIES => {
+                    let mut ext = unsafe { *(curr as *const MagmaImageProperties) };
+                    ext.header.p_next = if next != 0 { 1 } else { 0 };
+                    self.write_bytes(zerocopy::IntoBytes::as_bytes(&ext))?;
+                }
                 MAGMA_STRUCTURE_TYPE_DEVICE_CREATE_INFO => {
                     let mut ext = unsafe { *(curr as *const MagmaDeviceCreateInfo) };
                     ext.header.p_next = if next != 0 { 1 } else { 0 };
@@ -214,6 +229,36 @@ impl<W: std::io::Write> Encoder<W> {
         &mut self,
         msg: &MagmaCreateBufferInfo,
     ) -> std::io::Result<()> {
+        let mut obj = *msg;
+        let p_next = obj.header.p_next as usize as u64;
+        obj.header.p_next = if p_next != 0 { 1 } else { 0 };
+        self.write_bytes(zerocopy::IntoBytes::as_bytes(&obj))?;
+        if p_next != 0 {
+            self.encode_extensible_chain(p_next)?;
+        }
+        Ok(())
+    }
+    pub fn encode_image_create_info(&mut self, msg: &MagmaImageCreateInfo) -> std::io::Result<()> {
+        let mut obj = *msg;
+        let p_next = obj.header.p_next as usize as u64;
+        obj.header.p_next = if p_next != 0 { 1 } else { 0 };
+        self.write_bytes(zerocopy::IntoBytes::as_bytes(&obj))?;
+        if p_next != 0 {
+            self.encode_extensible_chain(p_next)?;
+        }
+        Ok(())
+    }
+    pub fn encode_buffer_properties(&mut self, msg: &MagmaBufferProperties) -> std::io::Result<()> {
+        let mut obj = *msg;
+        let p_next = obj.header.p_next as usize as u64;
+        obj.header.p_next = if p_next != 0 { 1 } else { 0 };
+        self.write_bytes(zerocopy::IntoBytes::as_bytes(&obj))?;
+        if p_next != 0 {
+            self.encode_extensible_chain(p_next)?;
+        }
+        Ok(())
+    }
+    pub fn encode_image_properties(&mut self, msg: &MagmaImageProperties) -> std::io::Result<()> {
         let mut obj = *msg;
         let p_next = obj.header.p_next as usize as u64;
         obj.header.p_next = if p_next != 0 { 1 } else { 0 };
@@ -918,6 +963,58 @@ impl<W: std::io::Write> Encoder<W> {
     ) -> std::io::Result<()> {
         self.write_bytes(zerocopy::IntoBytes::as_bytes(msg))
     }
+    pub fn encode_address_space_get_properties(
+        &mut self,
+        msg: &AddressSpaceGetProperties,
+    ) -> std::io::Result<()> {
+        let mut cmd = *msg;
+        let p_next_header = cmd.header.p_next as usize as u64;
+        cmd.header.p_next = if p_next_header != 0 { 1 } else { 0 };
+        self.write_bytes(zerocopy::IntoBytes::as_bytes(&cmd))?;
+        if p_next_header != 0 {
+            self.encode_extensible_chain(p_next_header)?;
+        }
+        Ok(())
+    }
+    pub fn encode_resp_address_space_get_properties(
+        &mut self,
+        msg: &AddressSpaceGetPropertiesResp,
+    ) -> std::io::Result<()> {
+        let mut cmd = *msg;
+        let p_next_properties = cmd.properties.header.p_next as usize as u64;
+        cmd.properties.header.p_next = if p_next_properties != 0 { 1 } else { 0 };
+        self.write_bytes(zerocopy::IntoBytes::as_bytes(&cmd))?;
+        if p_next_properties != 0 {
+            self.encode_extensible_chain(p_next_properties)?;
+        }
+        Ok(())
+    }
+    pub fn encode_buffer_get_properties(
+        &mut self,
+        msg: &BufferGetProperties,
+    ) -> std::io::Result<()> {
+        let mut cmd = *msg;
+        let p_next_header = cmd.header.p_next as usize as u64;
+        cmd.header.p_next = if p_next_header != 0 { 1 } else { 0 };
+        self.write_bytes(zerocopy::IntoBytes::as_bytes(&cmd))?;
+        if p_next_header != 0 {
+            self.encode_extensible_chain(p_next_header)?;
+        }
+        Ok(())
+    }
+    pub fn encode_resp_buffer_get_properties(
+        &mut self,
+        msg: &BufferGetPropertiesResp,
+    ) -> std::io::Result<()> {
+        let mut cmd = *msg;
+        let p_next_properties = cmd.properties.header.p_next as usize as u64;
+        cmd.properties.header.p_next = if p_next_properties != 0 { 1 } else { 0 };
+        self.write_bytes(zerocopy::IntoBytes::as_bytes(&cmd))?;
+        if p_next_properties != 0 {
+            self.encode_extensible_chain(p_next_properties)?;
+        }
+        Ok(())
+    }
     pub fn encode_msg(&mut self, msg: &MagmaProtocol) -> std::io::Result<()> {
         match msg {
             MagmaProtocol::PhysicalDeviceCreateDevice(msg) => {
@@ -953,6 +1050,10 @@ impl<W: std::io::Write> Encoder<W> {
             MagmaProtocol::AddressSpaceUnmapBuffer(msg) => {
                 self.encode_address_space_unmap_buffer(msg)
             }
+            MagmaProtocol::AddressSpaceGetProperties(msg) => {
+                self.encode_address_space_get_properties(msg)
+            }
+            MagmaProtocol::BufferGetProperties(msg) => self.encode_buffer_get_properties(msg),
             MagmaProtocol::PhysicalDeviceCreateDeviceResp(msg) => {
                 self.encode_resp_physical_device_create_device(msg)
             }
@@ -988,6 +1089,12 @@ impl<W: std::io::Write> Encoder<W> {
             MagmaProtocol::AddressSpaceUnmapBufferResp(msg) => {
                 self.encode_resp_address_space_unmap_buffer(msg)
             }
+            MagmaProtocol::AddressSpaceGetPropertiesResp(msg) => {
+                self.encode_resp_address_space_get_properties(msg)
+            }
+            MagmaProtocol::BufferGetPropertiesResp(msg) => {
+                self.encode_resp_buffer_get_properties(msg)
+            }
         }
     }
 
@@ -995,6 +1102,9 @@ impl<W: std::io::Write> Encoder<W> {
     pub fn encode_extensible_struct(&mut self, msg: &MagmaExtensibleStruct) -> std::io::Result<()> {
         match msg {
             MagmaExtensibleStruct::CreateBufferInfo(msg) => self.encode_create_buffer_info(msg),
+            MagmaExtensibleStruct::ImageCreateInfo(msg) => self.encode_image_create_info(msg),
+            MagmaExtensibleStruct::BufferProperties(msg) => self.encode_buffer_properties(msg),
+            MagmaExtensibleStruct::ImageProperties(msg) => self.encode_image_properties(msg),
             MagmaExtensibleStruct::DeviceCreateInfo(msg) => self.encode_device_create_info(msg),
             MagmaExtensibleStruct::WireSubmitSyncInfo(msg) => {
                 self.encode_wire_submit_sync_info(msg)

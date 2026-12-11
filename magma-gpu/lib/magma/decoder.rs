@@ -196,6 +196,12 @@ pub fn decode(reader: &mut Reader) -> Option<MagmaProtocol> {
         MAGMA_OPCODE_ADDRESS_SPACE_UNMAP_BUFFER => Some(MagmaProtocol::AddressSpaceUnmapBuffer(
             reader.read_try_obj().ok()?,
         )),
+        MAGMA_OPCODE_ADDRESS_SPACE_GET_PROPERTIES => Some(
+            MagmaProtocol::AddressSpaceGetProperties(reader.read_try_obj().ok()?),
+        ),
+        MAGMA_OPCODE_BUFFER_GET_PROPERTIES => Some(MagmaProtocol::BufferGetProperties(
+            reader.read_try_obj().ok()?,
+        )),
 
         MAGMA_OPCODE_RESP_PHYSICAL_DEVICE_CREATE_DEVICE => Some(
             MagmaProtocol::PhysicalDeviceCreateDeviceResp(reader.read_try_obj().ok()?),
@@ -242,6 +248,12 @@ pub fn decode(reader: &mut Reader) -> Option<MagmaProtocol> {
         MAGMA_OPCODE_RESP_ADDRESS_SPACE_UNMAP_BUFFER => Some(
             MagmaProtocol::AddressSpaceUnmapBufferResp(reader.read_try_obj().ok()?),
         ),
+        MAGMA_OPCODE_RESP_ADDRESS_SPACE_GET_PROPERTIES => Some(
+            MagmaProtocol::AddressSpaceGetPropertiesResp(reader.read_try_obj().ok()?),
+        ),
+        MAGMA_OPCODE_RESP_BUFFER_GET_PROPERTIES => Some(MagmaProtocol::BufferGetPropertiesResp(
+            reader.read_try_obj().ok()?,
+        )),
         _ => None,
     }
 }
@@ -254,6 +266,15 @@ pub fn decode_extensible_struct(reader: &mut Reader) -> Option<MagmaExtensibleSt
     let header = reader.peek_obj::<MagmaStructureTypeHeader>().ok()?;
     match header.stype {
         MAGMA_STRUCTURE_TYPE_CREATE_BUFFER_INFO => Some(MagmaExtensibleStruct::CreateBufferInfo(
+            reader.read_try_obj().ok()?,
+        )),
+        MAGMA_STRUCTURE_TYPE_IMAGE_CREATE_INFO => Some(MagmaExtensibleStruct::ImageCreateInfo(
+            reader.read_try_obj().ok()?,
+        )),
+        MAGMA_STRUCTURE_TYPE_BUFFER_PROPERTIES => Some(MagmaExtensibleStruct::BufferProperties(
+            reader.read_try_obj().ok()?,
+        )),
+        MAGMA_STRUCTURE_TYPE_IMAGE_PROPERTIES => Some(MagmaExtensibleStruct::ImageProperties(
             reader.read_try_obj().ok()?,
         )),
         MAGMA_STRUCTURE_TYPE_DEVICE_CREATE_INFO => Some(MagmaExtensibleStruct::DeviceCreateInfo(
