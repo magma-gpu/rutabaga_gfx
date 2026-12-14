@@ -153,9 +153,70 @@ remoting and microkernels. This takes direct inspiration from the
 design, the library interface and protocol are OS-agnostic. An OS-specific virtgpu implementation
 handles paravirtualization.
 
-Follow along with the [Mesa MR](https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/33190) to see
-if it works or we fall flat on our face.
+Follow along with the [Mesa MR](https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/33190) to
+see if it works or we fall flat on our face.
 
 <!-- Image from Mesa MR -->
 
 ![magma diagram](https://github.com/magma-gpu/rutabaga_gfx/raw/main/images/magma.png)
+
+## Testing patches
+
+The section documents instructions to To test `rutabaga_gfx` and `magma-gpu` changes against the
+[`magma-in-mesa`](https://github.com/magma-gpu/mesa/commits/magma-in-mesa) Mesa tree.
+
+We recommend using seamess Wayland windowing if testing in a VM.
+
+### Build `magma-in-mesa` with your local `rutabaga_gfx`
+
+Clone the `magma-in-mesa` branch and symlink your local `magma-gpu` / `magma-ffi` crates over the
+Meson wrap directories:
+
+```sh
+git clone -b magma-in-mesa https://github.com/magma-gpu/mesa.git
+cd mesa
+rm -rf subprojects/magma-gpu-0.1.91 subprojects/magma-ffi-0.1.90
+ln -sfn $(rutabaga_gfx_dir)/magma-gpu subprojects/magma-gpu-0.1.91
+ln -sfn $(rutabaga_gfx_dir)/magma-gpu/ffi/magma_ffi subprojects/magma-ffi-0.1.90
+```
+
+Build Intel ANV with the Magma KMD:
+
+```sh
+meson setup magma-build \
+  -Dvulkan-drivers="intel" \
+  -Dintel-kmds=magma \
+  -Dgallium-drivers="" \
+  -Dopengl=false \
+  -Drust_std=2021
+ninja -C magma-build
+```
+
+Or Freedreno Turnip with the Magma KMD:
+
+```sh
+meson setup magma-tu-build \
+  -Dvulkan-drivers="freedreno" \
+  -Dfreedreno-kmds=magma \
+  -Dgallium-drivers="" \
+  -Dopengl=false \
+  -Drust_std=2021
+ninja -C magma-tu-build
+```
+
+### Run Vulkan apps
+
+Direct host GPU (native Magma):
+
+```sh
+export VK_DRIVER_FILES=$(mesa_dir)/magma-build/src/intel/vulkan/intel_devenv_icd.x86_64.json
+vkcube
+```
+
+Over Kumquat (with `kumquat_virtio --capset-names=magma` running in another terminal):
+
+```sh
+export VIRTGPU_KUMQUAT=1
+export VK_DRIVER_FILES=$(mesa_dir)/magma-build/src/intel/vulkan/intel_devenv_icd.x86_64.json
+vkcube
+```
