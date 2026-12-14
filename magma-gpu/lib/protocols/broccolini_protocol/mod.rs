@@ -425,11 +425,11 @@ impl Protocol for BroccoliniProtocol {
                     reader.read_exact(&mut cmd_buf)?;
                 }
                 let mut shareable_fences = Vec::with_capacity(num_shareable_fences);
-                for i in 0..num_shareable_fences {
+                for &handle_type in cmd.in_fence_handle_types.iter().take(num_shareable_fences) {
                     let os_handle = descriptors.pop_front().ok_or(Error::Unsupported)?;
                     shareable_fences.push(MagmaGpuHandle {
                         os_handle,
-                        handle_type: cmd.in_fence_handle_types[i],
+                        handle_type,
                     });
                 }
                 BroccoliniProtocol::CmdSubmit3d {
