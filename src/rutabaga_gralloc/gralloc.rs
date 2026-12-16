@@ -43,14 +43,18 @@ impl RutabagaGrallocBackendFlags {
         RutabagaGrallocBackendFlags(
             RUTABAGA_GRALLOC_BACKEND_SYSTEM
                 | RUTABAGA_GRALLOC_BACKEND_GBM
-                | RUTABAGA_GRALLOC_BACKEND_VULKANO
-                | RUTABAGA_GRALLOC_BACKEND_AHB,
+                | RUTABAGA_GRALLOC_BACKEND_VULKANO,
         )
     }
 
     #[inline(always)]
     pub fn disable_vulkano(self) -> RutabagaGrallocBackendFlags {
         RutabagaGrallocBackendFlags(self.0 & !RUTABAGA_GRALLOC_BACKEND_VULKANO)
+    }
+
+    #[inline(always)]
+    pub fn only_ahb() -> RutabagaGrallocBackendFlags {
+        RutabagaGrallocBackendFlags(RUTABAGA_GRALLOC_BACKEND_AHB)
     }
 
     pub fn uses_system(&self) -> bool {
@@ -401,7 +405,9 @@ impl RutabagaGralloc {
 
         #[cfg(feature = "vulkano")]
         {
-            _backend = GrallocBackend::Vulkano;
+            if self.grallocs.contains_key(&GrallocBackend::Vulkano) {
+                _backend = GrallocBackend::Vulkano;
+            }
         }
 
         if self.grallocs.contains_key(&GrallocBackend::Ahb) {
@@ -587,5 +593,46 @@ mod tests {
 
         assert_eq!(size as u64, reqs.size);
         assert_ne!(addr as *const u8, std::ptr::null());
+    }
+
+    #[test]
+    fn backend_flags() {
+        let default = RutabagaGrallocBackendFlags::new();
+        assert!(default.uses_system());
+        assert!(default.uses_gbm());
+        assert!(default.uses_vulkano());
+        assert!(!default.uses_ahb());
+
+        let no_vulkano = default.disable_vulkano();
+        assert!(no_vulkano.uses_system());
+        assert!(no_vulkano.uses_gbm());
+        assert!(!no_vulkano.uses_vulkano());
+        assert!(!no_vulkano.uses_ahb());
+
+        let ahb_only = RutabagaGrallocBackendFlags::only_ahb();
+        assert!(!ahb_only.uses_system());
+        assert!(!ahb_only.uses_gbm());
+        assert!(!ahb_only.uses_vulkano());
+        assert!(ahb_only.uses_ahb());
+    }
+
+    #[test]
+    #[cfg_attr(any(target_os = "windows", target_os = "macos"), ignore)]
+    fn allocate_with_vulkano_disabled() {
+        let mut gralloc =
+            RutabagaGralloc::new(RutabagaGrallocBackendFlags::new().disable_vulkano()).unwrap();
+
+        let info = ImageAllocationInfo {
+            width: 4096,
+            height: 1,
+            drm_format: DrmFormat::new(b'R', b'8', b' ', b' '),
+            flags: RutabagaGrallocFlags::empty()
+                .use_linear(true)
+                .use_sw_read(true)
+                .use_sw_write(true),
+        };
+
+        let reqs = gralloc.get_image_memory_requirements(info).unwrap();
+        let _handle = gralloc.allocate_memory(reqs).unwrap();
     }
 }
