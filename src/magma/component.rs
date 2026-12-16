@@ -123,7 +123,7 @@ impl MagmaVirtioGpu {
     pub fn init(fence_handler: RutabagaFenceHandler) -> RutabagaResult<Box<dyn RutabagaComponent>> {
         let physical_devices = enumerate_devices(None).map_err(|_| MagmaGpuError::Unsupported)?;
         let gralloc = if cfg!(target_os = "android") {
-            let gralloc = RutabagaGralloc::new(RutabagaGrallocBackendFlags::new())?;
+            let gralloc = RutabagaGralloc::new(RutabagaGrallocBackendFlags::only_ahb())?;
             Some(Arc::new(Mutex::new(gralloc)))
         } else {
             None
