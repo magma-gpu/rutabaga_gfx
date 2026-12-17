@@ -39,6 +39,6 @@ build_platforms = [
 ]
 
 [config.static_options]
-features = "gfxstream,magma"
+features = "gfxstream,magma,virgl_renderer"
 kumquat = true
 broccolini = true

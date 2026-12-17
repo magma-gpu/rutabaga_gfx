@@ -10,6 +10,9 @@ android-base = [
 gfxstream_backend = [
     { target_name = "libgfxstream_backend", pkgconfig = {'libdir' = ''}}
 ]
+virglrenderer = [
+    { target_name = "libvirglrenderer", pkgconfig = {'libdir' = ''}}
+]
 
 [rust_libraries]
 cfg-if = [
