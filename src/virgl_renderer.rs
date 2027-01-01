@@ -755,21 +755,55 @@ impl RutabagaComponent for VirglRenderer {
                 unsafe { virgl_renderer_resource_get_info_ext(resource_id as i32, &mut info_ext) };
 
             if ret_info == 0 {
-                // Successfully got info_ext, now try to get the FD.
+                // Try virgl_renderer_get_fd_for_texture2() first to get the actual aligned
+                // stride and offset. Fall back to virgl_renderer_get_fd_for_texture() if it
+                // fails (texture2 requires EGL_MESA_IMAGE_DMA_BUF_EXPORT and lacks the
+                // EGL_MESA_DRM_IMAGE fallback).
                 let mut fd = -1;
+                let mut stride = 0;
+                let mut offset = 0;
 
                 // SAFETY: virglrenderer is initialized; tex_id is from valid resource.
-                // fd is written by the call and remains owned by the caller.
-                let ret_fd =
-                    unsafe { virgl_renderer_get_fd_for_texture(info_ext.base.tex_id, &mut fd) };
+                // All out-pointers are valid stack variables, and on success fd is
+                // uniquely owned by the caller.
+                let ret_fd = unsafe {
+                    virgl_renderer_get_fd_for_texture2(
+                        info_ext.base.tex_id,
+                        &mut fd,
+                        &mut stride,
+                        &mut offset,
+                    )
+                };
+                let owned_fd = (fd >= 0)
+                    .then(|| {
+                        // SAFETY: `fd` is validated to be >= 0 and uniquely owned.
+                        unsafe { OwnedDescriptor::from_raw_descriptor(fd as RawDescriptor) }
+                    })
+                    .filter(|_| ret_fd == 0)
+                    .or_else(|| {
+                        fd = -1;
+                        stride = 0;
+                        offset = 0;
+                        // SAFETY: virglrenderer is initialized; tex_id is from valid resource.
+                        // fd is written by the call and remains owned by the caller.
+                        let ret_fd = unsafe {
+                            virgl_renderer_get_fd_for_texture(info_ext.base.tex_id, &mut fd)
+                        };
+                        (fd >= 0)
+                            .then(|| {
+                                // SAFETY: `fd` is validated to be >= 0 and uniquely owned.
+                                unsafe { OwnedDescriptor::from_raw_descriptor(fd as RawDescriptor) }
+                            })
+                            .filter(|_| ret_fd == 0)
+                    });
 
-                if ret_fd == 0 && fd >= 0 {
-                    // Successfully got DMABUF FD.
+                if let Some(owned_fd) = owned_fd {
+                    let (stride, offset) = if stride > 0 && offset >= 0 {
+                        (stride as u32, offset as u32)
+                    } else {
+                        (info_ext.base.stride, 0)
+                    };
                     let fourcc: u32 = info_ext.base.drm_fourcc as u32;
-
-                    // SAFETY: `fd` is validated to be >= 0 and uniquely owned.
-                    let owned_fd =
-                        unsafe { OwnedDescriptor::from_raw_descriptor(fd as RawDescriptor) };
 
                     resource_handle = Some(Arc::new(
                         MagmaGpuHandle {
@@ -782,8 +816,8 @@ impl RutabagaComponent for VirglRenderer {
                         width: info_ext.base.width,
                         height: info_ext.base.height,
                         drm_fourcc: fourcc,
-                        strides: [info_ext.base.stride, 0, 0, 0], // Assuming single plane
-                        offsets: [0, 0, 0, 0],                    // Assuming single plane
+                        strides: [stride, 0, 0, 0], // Assuming single plane
+                        offsets: [offset, 0, 0, 0], // Assuming single plane
                         modifier: info_ext.modifiers,
                     });
                 }
